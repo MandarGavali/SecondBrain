@@ -65,4 +65,13 @@ async def healthz():
 from pathlib import Path
 from fastapi.staticfiles import StaticFiles
 
-app.mount("/", StaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")
+class NoCacheStaticFiles(StaticFiles):
+    """Always revalidate (ETag still applies), so UI edits show up without a hard refresh."""
+
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
+
+
+app.mount("/", NoCacheStaticFiles(directory=Path(__file__).parent / "web", html=True), name="web")
