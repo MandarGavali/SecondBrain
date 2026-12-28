@@ -1,0 +1,20 @@
+{"stored": "I work from home 2 days a week.", "new": "I now work from home 3 days a week.", "label": "CONTRADICTS"}
+{"stored": "My favourite programming language is Java.", "new": "I've switched, my favourite language is now Python.", "label": "CONTRADICTS"}
+{"stored": "I live in Mumbai.", "new": "I moved to Pune last month.", "label": "CONTRADICTS"}
+{"stored": "My project deadline is 15 November.", "new": "The project deadline was moved to 30 November.", "label": "CONTRADICTS"}
+{"stored": "I use VS Code as my editor.", "new": "I now use PyCharm instead of VS Code.", "label": "CONTRADICTS"}
+{"stored": "The hostel fee is 45,000 rupees per year.", "new": "The hostel fee has been revised to 52,000 rupees per year.", "label": "CONTRADICTS"}
+{"stored": "The exam form must be submitted by 10 March.", "new": "The last date for the exam form is now 24 March.", "label": "CONTRADICTS"}
+{"stored": "Purchases above 25,000 rupees need the principal's approval.", "new": "The principal now approves only purchases above 50,000 rupees.", "label": "CONTRADICTS"}
+{"stored": "My guide is Professor Kulkarni.", "new": "Professor Deshmukh has replaced Professor Kulkarni as my guide.", "label": "CONTRADICTS"}
+{"stored": "Our weekly review meeting is on Monday.", "new": "The weekly review meeting has moved to Thursday.", "label": "CONTRADICTS"}
+{"stored": "I work in the exam cell.", "new": "My job is in the exam cell.", "label": "SAME"}
+{"stored": "I prefer short answers.", "new": "Please keep answers brief, I like them short.", "label": "SAME"}
+{"stored": "My branch is AI and Data Science.", "new": "I study Artificial Intelligence and Data Science.", "label": "SAME"}
+{"stored": "I live in Pune.", "new": "Pune is where I live.", "label": "SAME"}
+{"stored": "The hostel gate closes at 10 pm.", "new": "The gate of the hostel is closed at 10 at night.", "label": "SAME"}
+{"stored": "I live in Pune.", "new": "I work in the exam cell.", "label": "UNRELATED"}
+{"stored": "The hostel fee is 45,000 rupees per year.", "new": "The hostel gate closes at 10 pm.", "label": "UNRELATED"}
+{"stored": "My favourite programming language is Python.", "new": "I am learning the Rust programming language.", "label": "UNRELATED"}
+{"stored": "The exam form must be submitted by 10 March.", "new": "The exam fee is 1,200 rupees.", "label": "UNRELATED"}
+{"stored": "Our weekly review meeting is on Monday.", "new": "Our weekly review meeting is held in room 204.", "label": "UNRELATED"}

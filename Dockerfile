@@ -24,6 +24,13 @@ RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir -r ${REQUIREMENTS}
 
 # -----------------------------------------------------------------------------
+# Cross-encoder for the upload check (24 MB, pinned and hash-checked)
+# -----------------------------------------------------------------------------
+COPY secondbrain/rag/processors/cross_encoder.py /tmp/cross_encoder.py
+RUN python /tmp/cross_encoder.py /app/models/ms-marco-MiniLM-L-6-v2
+ENV CROSS_ENCODER_DIR=/app/models/ms-marco-MiniLM-L-6-v2
+
+# -----------------------------------------------------------------------------
 # Copy Project Files
 # -----------------------------------------------------------------------------
 COPY . .

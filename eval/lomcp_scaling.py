@@ -1,7 +1,7 @@
 """P2 scaling experiment: LO-MCP tool selection against a simulated 40-tool registry.
 
-The real server exposes only 4-6 tools, so the token saving there is small. This script
-builds 40 distinct dummy tools (the 4 real ones + 36 plausible extras), predicts tools for
+The real agent has 7 tools, so the token saving there is small. This script
+builds a registry of 40 tools (the 7 real ones + 33 plausible extras), predicts tools for
 each probe query and reports schema tokens (full vs selected) and precision/recall against
 the expected tool.
 
@@ -53,9 +53,6 @@ EXTRA_TOOLS = {
     "math_solver": "Solve an arithmetic or algebra problem step by step.",
     "unit_convert": "Convert between units such as km and miles.",
     "timezone_convert": "Convert a time between time zones.",
-    "github_issues": "List open issues in a GitHub repository.",
-    "slack_post": "Post a message to a Slack channel.",
-    "spotify_play": "Play a song or playlist on Spotify.",
 }
 
 # (query, expected tool) -- expected tool must be among the 40
@@ -64,6 +61,8 @@ PROBES = [
     ("which files have I uploaded so far", "list_documents"),
     ("give me a short summary of the report", "summarize_documents"),
     ("make interview questions from my notes", "generate_questions"),
+    ("remember that I am in the CSE department", "remember"),
+    ("what do you know about me", "list_memories"),
     ("book a meeting with Rahul tomorrow at 3pm", "create_calendar_event"),
     ("email the summary to my professor", "send_email"),
     ("what's the weather in Pune", "get_weather"),
@@ -100,6 +99,8 @@ def main(out_path=None):
     print(f"\nrecall@selected = {hits / n:.2f}   mean precision = {sum(precisions) / n:.2f}")
     print(f"schema tokens: full={full_total // n}/query  selected={sel_total // n}/query  "
           f"saving={1 - sel_total / full_total:.0%}")
+    k_bar = sum(len(r[2].split("|")) for r in rows) / n
+    print(f"predicted by eq. (8), no fallback: S = 1 - k/n = 1 - {k_bar:.2f}/{len(tools)} = {1 - k_bar / len(tools):.0%}")
 
     if out_path:
         with open(out_path, "w", newline="", encoding="utf-8") as fh:

@@ -17,6 +17,9 @@ class FakeMemory:
         return {"results": [{"id": "m2", "memory": messages[0]["content"]}]}
 
 
+    def refresh_memory(self, memory_id):
+        self.refreshed = memory_id
+
     def deprecate_memory(self, memory_id, superseded_by):
         self.deprecated = (memory_id, superseded_by)
 
@@ -83,6 +86,26 @@ def test_same_fact_is_not_duplicated():
 
     stats = reflect_session("u1", [{"role": "user", "content": "x"}], memory=mem, store=store, llm_call=llm)
     assert stats["skipped_same"] == 1 and stats["added"] == 0 and not store.dead
+    assert mem.refreshed == "m1"  # only the timestamp changes
+
+
+def test_age_decay_baseline(monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from types import SimpleNamespace as NS
+
+    from secondbrain.memory.long_term import LongTermMemory
+    from secondbrain.rag.embeddings import gemini_embeddings
+
+    old = (datetime.now(timezone.utc) - timedelta(days=100)).isoformat()
+    new = datetime.now(timezone.utc).isoformat()
+    hits = [NS(id="old", score=0.9, payload={"data": "2 days", "created_at": old}),
+            NS(id="new", score=0.8, payload={"data": "3 days", "created_at": new})]
+    ltm = LongTermMemory.__new__(LongTermMemory)
+    ltm.memory = NS(vector_store=NS(search=lambda **kw: hits))
+    monkeypatch.setattr(gemini_embeddings, "get_embedding_model", lambda: NS(embed_query=lambda q: [1.0]))
+    assert [m["id"] for m in ltm.search_memory("u", "q")["results"]] == ["old", "new"]
+    monkeypatch.setenv("MEMORY_DECAY", "0.01")
+    assert [m["id"] for m in ltm.search_memory("u", "q")["results"]] == ["new", "old"]
 
 
 def test_bad_llm_output_is_safe():

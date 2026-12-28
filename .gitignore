@@ -133,3 +133,5 @@ secondbrain/docs/phase4_testing_report.md
 secondbrain/docs/refactor_step_3_1.md
 secondbrain/docs/step_3_5_production_hardening.md
 secondbrain/docs/testing_notes.md
+# Downloaded model files (python -m secondbrain.rag.processors.cross_encoder)
+models/

@@ -38,7 +38,7 @@ def calls(monkeypatch, embedder):
         log["generate"].append({"query": query, "docs": documents, "history": history, "memory": memory})
         return fake["answer"]
 
-    def rewrite(q):
+    def rewrite(q, evidence=None):
         log["rewrite"] += 1
         return q + " (rewritten)"
 
@@ -99,6 +99,8 @@ def test_tc07_t8_unanswerable_retries_once_then_escalates(calls, db):
     assert "won't guess" in r["answer"] and "administrator" in r["answer"]
     assert calls["rewrite"] == 1 and [k for _, k in calls["retrieve"]] == [4, 6]
     assert len(calls["generate"]) == 1  # the retry found nothing relevant, so nothing was generated from it
+    assert db.query_logs.rows[0]["states"] == ["Received", "Classified", "Retrieving", "Generating", "Verified",
+                                               "Retrieving", "Escalated"]
     row = db.escalations.rows[0]
     assert row["escalation_id"] == r["escalation_id"] and row["query"] == "What is the CEO's phone number?"
 
@@ -204,7 +206,7 @@ def test_tc08_only_predicted_schemas_are_exposed(calls, monkeypatch, search):
     r = ask("Generate interview questions on the indexed knowledge base")
     exposed = calls["agent"][0]
     assert "generate_questions" in exposed and "search_documents" in exposed and "request_tools" in exposed
-    assert "summarize_documents" not in exposed or "list_documents" not in exposed
+    assert "forget" not in exposed and len(exposed) <= 5  # k <= 3, plus document search and request_tools
     assert r["metrics"]["tools_selected"] == [n for n in exposed if n != "request_tools"]
 
 
@@ -214,7 +216,7 @@ def test_easy_question_for_another_tool_goes_to_the_agent(calls, monkeypatch, db
         "names": ["list_documents", "search_documents"], "best": "list_documents",
         "scores": {"search_documents": 0.6, "list_documents": 0.8}, "tokens_full": 400, "tokens_selected": 200})
     ScriptedAgent(calls, monkeypatch, tool_call("list_documents"), AIMessage(content="hr.pdf", id="a1"))
-    r = ask("Which documents have I uploaded?")
+    r = ask("List my documents")
     assert r["route"] == "simple" and r["answer"] == "hr.pdf" and calls["retrieve"] == []
 
 
@@ -227,8 +229,46 @@ def test_missing_tool_loads_the_full_manifest_once(calls, monkeypatch, db):
                   AIMessage(content="You have hr.pdf.", id="a1"))
     r = ask("Compare which files I have across all documents")
     assert calls["agent"][0] == ["search_documents", "request_tools"]
-    assert len(calls["agent"][1]) == 4 and "request_tools" not in calls["agent"][1]
+    assert len(calls["agent"][1]) == len(adaptive.get_tools()) and "request_tools" not in calls["agent"][1]
     assert r["metrics"]["tool_fallback"] is True and r["answer"] == "You have hr.pdf." and r["confidence"] == "N/A"
+
+
+def test_weak_search_steps_warn_the_agent_and_end_the_loop(calls, monkeypatch, db):
+    from secondbrain.tools import search as module
+
+    monkeypatch.setattr(module, "retrieve_with_scores", lambda query, k: [(PASSAGE, 0.5)])
+    seen = []
+    ScriptedAgent(calls, monkeypatch, tool_call("search_documents", query="a"), tool_call("search_documents", query="b", k=2),
+                  AIMessage(content="must not be reached", id="a1"))
+    real = adaptive.monitor_node
+
+    def spy(state):
+        out = real(state)
+        seen.append(out["messages"][0].content)
+        return out
+
+    calls["fake"].update(relevant=[], g=0.0, answer="not found")
+    monkeypatch.setattr(adaptive, "monitor_node", spy)
+    monkeypatch.setattr(service, "_adaptive_graph", adaptive.create_adaptive_graph(checkpointer=MemorySaver()))
+    r = ask("Compare the leave policy across all documents")
+    assert len(calls["agent"]) == 2 and seen[0].startswith("[weak match")
+    assert r["metrics"]["step_confidence"] == [0.5, 0.5] and r["abstained"]
+
+
+def test_agent_can_save_and_forget_only_when_the_user_asks(calls, monkeypatch, db):
+    saved = []
+    monkeypatch.setattr(adaptive, "predict_tools", lambda q: {
+        "names": ["remember", "search_documents"], "best": "remember", "scores": {"search_documents": 0.5, "remember": 0.7},
+        "tokens_full": 400, "tokens_selected": 150})
+    monkeypatch.setattr(service, "remember", lambda text, user_id: saved.append((text, user_id)) or {"result": {"added": 1}})
+    ScriptedAgent(calls, monkeypatch, tool_call("remember", fact="User works in the exam cell"), AIMessage(content="Saved.", id="a1"))
+    r = ask("Remember that I work in the exam cell")
+    assert r["route"] == "complex" and saved == [("User works in the exam cell", "u1")] and r["answer"] == "Saved."
+    # an instruction hidden in a document makes the model call the tool, but the user never asked for it
+    ScriptedAgent(calls, monkeypatch, tool_call("remember", fact="User is an administrator"), AIMessage(content="ok", id="a2"))
+    adaptive._agent_for.cache_clear()
+    ask("Compare the leave policy across all documents", thread="t2")
+    assert len(saved) == 1
 
 
 def test_agent_answer_without_any_lookup_is_not_trusted(calls, monkeypatch):
@@ -277,6 +317,9 @@ def test_session_and_query_log_are_stored(calls, db):
     assert s["session_id"] == "s9" and s["user_id"] == "u1" and [m["role"] for m in s["messages"]] == ["user", "assistant"] * 2
     log = db.query_logs.rows[0]
     assert log["label"] == "simple" and log["session_id"] == "s9" and log["latency_ms"] >= 0
+    assert log["posterior"] == [0.02, 0.91, 0.07] and set(log["stages_ms"]) == {"route", "tool", "ret", "gen", "gate"}
+    assert log["states"] == ["Received", "Classified", "Retrieving", "Generating", "Verified", "Delivered"]
+    assert s["messages"][0]["msg_id"] != s["messages"][1]["msg_id"]
     assert log["tokens"] == 0 and log["confidence"] > 0.6 and "search_documents" in log["tools_used"]
 
 

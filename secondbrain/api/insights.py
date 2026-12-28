@@ -18,11 +18,12 @@ _GROUPS = {
     "P1 · Adaptive router": ["enable_router", "router_mode", "router_epsilon"],
     "P2 · LO-MCP tool selection": ["enable_lomcp", "lomcp_top_k", "lomcp_margin", "lomcp_min_sim",
                                    "lomcp_always_include"],
-    "P3 · Adaptive memory (AAM)": ["enable_aam", "aam_mode", "aam_sim_threshold", "aam_max_facts"],
+    "P3 · Adaptive memory (AAM)": ["enable_aam", "aam_mode", "aam_sim_threshold", "aam_max_facts", "memory_decay"],
     "P4 · Verification": ["enable_verify", "grade_mode", "w_retrieval", "w_relevance", "w_grounded",
-                          "score_rel_min", "conf_accept", "conf_high", "max_retries", "review_contact"],
+                          "score_rel_min", "step_min_sim", "conf_accept", "conf_high", "max_retries", "review_contact"],
     "Ingestion": ["upload_mode", "upload_max_mb", "upload_max_pages", "replace_same_name", "chunk_mode",
-                  "chunk_size", "chunk_overlap", "quality_enabled", "quality_min_score", "quality_min_chars",
+                  "chunk_size", "chunk_overlap", "quality_enabled", "cross_encoder", "quality_alpha", "quality_min_score",
+                  "quality_min_text", "quality_min_chars",
                   "quality_min_alpha"],
 }
 

@@ -2,10 +2,11 @@
 
 Every loader returns one LangChain Document per page with `page_label`, so answers can cite a page.
 PDF pages are the real ones. DOCX pages come from the page breaks Word stored in the file. TXT has no
-pages: form feeds are used if present, otherwise the text is divided into page-sized parts.
+pages: form feeds are used if present. Without any of these the text is divided into page-sized parts.
 """
 import re
 import zipfile
+from collections import Counter
 from pathlib import Path
 
 from langchain_core.documents import Document
@@ -41,18 +42,35 @@ def _pdf_reader(path: Path):
         raise DocumentRejected("The PDF is corrupt or cannot be read.") from e
 
 
+def _drop_running_lines(pages: list[list[str]]) -> list[list[str]]:
+    """Remove headers and footers: a first or last line that repeats on most pages (page numbers ignored)."""
+    if len(pages) < 4:
+        return pages
+    key = lambda line: re.sub(r"\d+", "#", line.lower())
+    counts: Counter = Counter()
+    for lines in pages:
+        counts.update({key(x) for x in lines[:2] + lines[-2:]})
+    running = {k for k, n in counts.items() if n >= max(3, 0.6 * len(pages)) and len(k) <= 150}
+    out = []
+    for lines in pages:
+        edge = {0, 1, len(lines) - 1, len(lines) - 2}
+        out.append([x for i, x in enumerate(lines) if not (i in edge and key(x) in running)])
+    return out
+
+
 def _read_pdf(path: Path) -> list[tuple[str, str]]:
     reader = _pdf_reader(path)
     labels = reader.page_labels
-    pages = []
+    raw = []
     for i, page in enumerate(reader.pages):
         try:
             text = page.extract_text() or ""
         except Exception as e:  # one damaged page must not lose the document
             logger.warning(f"Page {i + 1} could not be extracted: {type(e).__name__}")
             text = ""
-        pages.append((labels[i] if i < len(labels) else str(i + 1), _clean_line(text)))
-    return pages
+        raw.append([line for line in (_clean_line(x) for x in text.split("\n")) if line])
+    return [(labels[i] if i < len(labels) else str(i + 1), " ".join(lines))
+            for i, lines in enumerate(_drop_running_lines(raw))]
 
 
 def _read_docx(path: Path) -> list[tuple[str, str]]:
@@ -91,6 +109,8 @@ def _read_docx(path: Path) -> list[tuple[str, str]]:
                 new_page()
         lines.append(_clean_line(text))
     new_page()
+    if len(pages) == 1:  # Word saved no page breaks in this file
+        pages = [p.strip() for p in _page_sized(pages[0])]
     return [(str(i), p) for i, p in enumerate(pages, start=1)]
 
 
@@ -109,18 +129,23 @@ def _decode(raw: bytes) -> str:
     raise DocumentRejected("The text encoding of the file is not supported.")
 
 
+def _page_sized(text: str) -> list[str]:
+    """Divide text without page information into parts of about one page, at line ends."""
+    parts, current = [], ""
+    for line in text.split("\n"):
+        if current and len(current) + len(line) > TXT_PAGE_CHARS:
+            parts.append(current)
+            current = ""
+        current += line + "\n"
+    return [*parts, current]
+
+
 def _read_txt(path: Path) -> list[tuple[str, str]]:
     text = _decode(path.read_bytes()).replace("\r\n", "\n")
     if "\f" in text:
         parts = text.split("\f")
     else:
-        parts, current = [], ""
-        for line in text.split("\n"):
-            if current and len(current) + len(line) > TXT_PAGE_CHARS:
-                parts.append(current)
-                current = ""
-            current += line + "\n"
-        parts.append(current)
+        parts = _page_sized(text)
     clean = lambda p: "\n".join(x for x in (_clean_line(l) for l in p.split("\n")) if x)
     return [(str(i), clean(p)) for i, p in enumerate(parts, start=1)]
 
@@ -162,8 +187,9 @@ def load_document(path: str | Path, name: str | None = None) -> list[Document]:
     path = Path(path)
     name = name or path.name
     pages = _READERS[Path(name).suffix.lower()](path)
-    docs = [Document(page_content=text, metadata={"source": name, "document_name": name, "page_label": label})
-            for label, text in pages if text.strip()]
+    docs = [Document(page_content=text, metadata={"source": name, "document_name": name, "page_label": label,
+                                                  "page_index": i})
+            for i, (label, text) in enumerate(pages) if text.strip()]
     if not docs:
         raise DocumentRejected("No readable text found. Scanned documents without OCR are not supported.")
     logger.info(f"Loaded {len(docs)} pages with text")

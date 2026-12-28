@@ -123,7 +123,8 @@ Rules:
 1. Use ONLY the passages below (and the known facts about the user, if any). Never add outside knowledge.
 2. After each fact, cite its passage as [document name, p. page].
 3. If the passages do not contain the answer, say exactly that you could not find it in the documents.
-4. If two passages disagree, say so and cite both.
+4. If passages disagree because one is newer (a later year, date or version), give the newer rule as the answer and
+   mention the older one only as superseded. If it is unclear which is newer, say so and cite both.
 5. Be brief: answer first, at most a short paragraph or list. No headings.
 6. {note}
 {memory}

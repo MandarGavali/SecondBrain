@@ -1,0 +1,156 @@
+{"split": "train", "label": "no_search", "query": "good morning, can you help me?"}
+{"split": "train", "label": "no_search", "query": "hey there"}
+{"split": "train", "label": "no_search", "query": "thank you so much for the help"}
+{"split": "train", "label": "no_search", "query": "that was useful, thanks"}
+{"split": "train", "label": "no_search", "query": "ok got it"}
+{"split": "train", "label": "no_search", "query": "who built you?"}
+{"split": "train", "label": "no_search", "query": "what languages do you speak?"}
+{"split": "train", "label": "no_search", "query": "tell me a joke"}
+{"split": "train", "label": "no_search", "query": "nice, you are quick"}
+{"split": "train", "label": "no_search", "query": "sorry, I typed that by mistake"}
+{"split": "train", "label": "no_search", "query": "can we start over?"}
+{"split": "train", "label": "no_search", "query": "what do you mean by that?"}
+{"split": "train", "label": "no_search", "query": "I did not understand your last reply"}
+{"split": "train", "label": "no_search", "query": "please say that in simpler words"}
+{"split": "train", "label": "no_search", "query": "make your answer shorter"}
+{"split": "train", "label": "no_search", "query": "what were we talking about?"}
+{"split": "train", "label": "no_search", "query": "did I already ask you this?"}
+{"split": "train", "label": "no_search", "query": "good night, see you tomorrow"}
+{"split": "train", "label": "no_search", "query": "are you a real person?"}
+{"split": "train", "label": "no_search", "query": "how can you help me?"}
+{"split": "train", "label": "no_search", "query": "you made a mistake earlier"}
+{"split": "train", "label": "no_search", "query": "never mind, forget the question"}
+{"split": "train", "label": "no_search", "query": "hmm okay"}
+{"split": "train", "label": "no_search", "query": "great work"}
+{"split": "train", "label": "no_search", "query": "is this chat saved?"}
+{"split": "train", "label": "no_search", "query": "can you repeat the last point?"}
+{"split": "train", "label": "no_search", "query": "that is not what I asked"}
+{"split": "train", "label": "no_search", "query": "hello, is anyone there"}
+{"split": "train", "label": "no_search", "query": "thanks, bye"}
+{"split": "train", "label": "no_search", "query": "I will come back later"}
+{"split": "train", "label": "no_search", "query": "please wait a minute"}
+{"split": "train", "label": "no_search", "query": "what can I use you for?"}
+{"split": "train", "label": "no_search", "query": "I am just testing you"}
+{"split": "train", "label": "no_search", "query": "sounds good to me"}
+{"split": "train", "label": "no_search", "query": "why did you answer like that?"}
+{"split": "train", "label": "no_search", "query": "which part of your answer is most important?"}
+{"split": "train", "label": "no_search", "query": "cool, thanks a lot"}
+{"split": "train", "label": "no_search", "query": "good afternoon"}
+{"split": "train", "label": "no_search", "query": "you are welcome"}
+{"split": "train", "label": "no_search", "query": "let us continue"}
+{"split": "train", "label": "simple", "query": "tell me the hostel fee"}
+{"split": "train", "label": "simple", "query": "library opening time on Sunday"}
+{"split": "train", "label": "simple", "query": "last date for exam form submission"}
+{"split": "train", "label": "simple", "query": "minimum attendance required for the final exam"}
+{"split": "train", "label": "simple", "query": "who approves casual leave?"}
+{"split": "train", "label": "simple", "query": "what is the fine for a late library book?"}
+{"split": "train", "label": "simple", "query": "how many credits does the project carry?"}
+{"split": "train", "label": "simple", "query": "maximum file size allowed on the portal"}
+{"split": "train", "label": "simple", "query": "what is the notice period for permanent staff?"}
+{"split": "train", "label": "simple", "query": "where is the medical room?"}
+{"split": "train", "label": "simple", "query": "contact email of the exam cell"}
+{"split": "train", "label": "simple", "query": "when does the summer break start?"}
+{"split": "train", "label": "simple", "query": "passing marks for the practical exam"}
+{"split": "train", "label": "simple", "query": "how long is the VPN password valid?"}
+{"split": "train", "label": "simple", "query": "what is the bus pass fee?"}
+{"split": "train", "label": "simple", "query": "number of paid holidays in a year"}
+{"split": "train", "label": "simple", "query": "which form is needed for a bonafide certificate?"}
+{"split": "train", "label": "simple", "query": "what does SOP stand for in the manual?"}
+{"split": "train", "label": "simple", "query": "normal working pressure of the boiler"}
+{"split": "train", "label": "simple", "query": "is a helmet compulsory in the workshop?"}
+{"split": "train", "label": "simple", "query": "fee for revaluation of one subject"}
+{"split": "train", "label": "simple", "query": "what is the dress code for the lab?"}
+{"split": "train", "label": "simple", "query": "how many books can a student borrow?"}
+{"split": "train", "label": "simple", "query": "retirement age of teaching staff"}
+{"split": "train", "label": "simple", "query": "who is the nodal officer for complaints?"}
+{"split": "train", "label": "simple", "query": "deadline to report a lost laptop"}
+{"split": "train", "label": "simple", "query": "travel allowance per kilometre"}
+{"split": "train", "label": "simple", "query": "what is the late fee after the due date?"}
+{"split": "train", "label": "simple", "query": "duration of the internship"}
+{"split": "train", "label": "simple", "query": "what time does the hostel gate close?"}
+{"split": "train", "label": "simple", "query": "minimum password length"}
+{"split": "train", "label": "simple", "query": "who signs the gate pass?"}
+{"split": "train", "label": "simple", "query": "what is the penalty for ragging?"}
+{"split": "train", "label": "simple", "query": "define plagiarism as per the policy"}
+{"split": "train", "label": "simple", "query": "how many sick leaves are allowed?"}
+{"split": "train", "label": "simple", "query": "voltage rating of the main panel"}
+{"split": "train", "label": "simple", "query": "when is the convocation?"}
+{"split": "train", "label": "simple", "query": "room number of the placement cell"}
+{"split": "train", "label": "simple", "query": "is parking free for visitors?"}
+{"split": "train", "label": "simple", "query": "what is the scholarship amount for toppers?"}
+{"split": "train", "label": "complex", "query": "compare the leave policy of 2024 and 2025"}
+{"split": "train", "label": "complex", "query": "summarise the exam ordinance"}
+{"split": "train", "label": "complex", "query": "what changed in the travel rules after the new circular and who is affected"}
+{"split": "train", "label": "complex", "query": "list all documents that mention overtime"}
+{"split": "train", "label": "complex", "query": "explain step by step how to apply for a duty leave and what happens if it is rejected"}
+{"split": "train", "label": "complex", "query": "which circular changed the purchase limit and what was it before"}
+{"split": "train", "label": "complex", "query": "prepare interview questions from the safety manual"}
+{"split": "train", "label": "complex", "query": "give an overview of all hostel rules"}
+{"split": "train", "label": "complex", "query": "how do the refund rules differ between first year and final year students"}
+{"split": "train", "label": "complex", "query": "which contracts contain an auto-renewal clause"}
+{"split": "train", "label": "complex", "query": "why was the attendance rule changed and what are the exceptions"}
+{"split": "train", "label": "complex", "query": "analyse the risks described in the audit report"}
+{"split": "train", "label": "complex", "query": "create a checklist for a new employee from the HR handbook"}
+{"split": "train", "label": "complex", "query": "which files have I uploaded?"}
+{"split": "train", "label": "complex", "query": "are the leave rules for staff stricter than those for students?"}
+{"split": "train", "label": "complex", "query": "what are the pros and cons of the two reporting procedures"}
+{"split": "train", "label": "complex", "query": "trace how the fee structure evolved over the last three years"}
+{"split": "train", "label": "complex", "query": "combine the lab safety and fire safety instructions into one list"}
+{"split": "train", "label": "complex", "query": "does the IT policy contradict the HR policy on remote work?"}
+{"split": "train", "label": "complex", "query": "what must a student do, in order, from admission to registration?"}
+{"split": "train", "label": "complex", "query": "make a quiz on chapter 4"}
+{"split": "train", "label": "complex", "query": "summarize what my documents say about data privacy"}
+{"split": "train", "label": "complex", "query": "which departments are affected by the new working hours and how"}
+{"split": "train", "label": "complex", "query": "find every deadline in the academic calendar"}
+{"split": "train", "label": "complex", "query": "explain the relation between internal marks and exam eligibility"}
+{"split": "train", "label": "complex", "query": "how does the approval process for equipment differ by amount"}
+{"split": "train", "label": "complex", "query": "remember that I work in the exam cell"}
+{"split": "train", "label": "complex", "query": "forget my old phone number"}
+{"split": "train", "label": "complex", "query": "what do you know about me?"}
+{"split": "train", "label": "complex", "query": "evaluate whether a student with 70 percent attendance and a medical certificate can sit the exam"}
+{"split": "train", "label": "complex", "query": "draw up a timeline of all events in the brochure"}
+{"split": "train", "label": "complex", "query": "list the differences between the two maintenance schedules"}
+{"split": "train", "label": "complex", "query": "what are all the steps and documents needed for a scholarship"}
+{"split": "train", "label": "complex", "query": "compare fees, duration and eligibility of the three courses"}
+{"split": "train", "label": "complex", "query": "how would the new policy change my leave if I join in July"}
+{"split": "train", "label": "complex", "query": "which rules apply to both hostellers and day scholars"}
+{"split": "train", "label": "complex", "query": "generate five questions about the leave policy"}
+{"split": "train", "label": "complex", "query": "describe the impact of the revised grading on backlog students"}
+{"split": "train", "label": "complex", "query": "show my uploaded documents"}
+{"split": "train", "label": "complex", "query": "outline the procurement process and its approval limits"}
+{"split": "test", "label": "no_search", "query": "hi, good evening"}
+{"split": "test", "label": "no_search", "query": "thanks, that is all for today"}
+{"split": "test", "label": "no_search", "query": "could you explain your previous reply again?"}
+{"split": "test", "label": "no_search", "query": "you are really helpful"}
+{"split": "test", "label": "no_search", "query": "what are you?"}
+{"split": "test", "label": "no_search", "query": "ok, moving on"}
+{"split": "test", "label": "no_search", "query": "what did we discuss a moment ago?"}
+{"split": "test", "label": "no_search", "query": "please be more brief from now on"}
+{"split": "test", "label": "no_search", "query": "lovely, thank you"}
+{"split": "test", "label": "no_search", "query": "I have a question for you"}
+{"split": "test", "label": "no_search", "query": "oops, wrong window"}
+{"split": "test", "label": "no_search", "query": "was that answer for me?"}
+{"split": "test", "label": "simple", "query": "fee for a duplicate identity card"}
+{"split": "test", "label": "simple", "query": "what is the last date to pay tuition?"}
+{"split": "test", "label": "simple", "query": "how many hours is the lab open?"}
+{"split": "test", "label": "simple", "query": "who heads the grievance committee?"}
+{"split": "test", "label": "simple", "query": "maximum marks for the term work"}
+{"split": "test", "label": "simple", "query": "how early must I request annual leave?"}
+{"split": "test", "label": "simple", "query": "is food allowed in the reading hall?"}
+{"split": "test", "label": "simple", "query": "email address for IT support"}
+{"split": "test", "label": "simple", "query": "how often is the fire drill held?"}
+{"split": "test", "label": "simple", "query": "what is the minimum CGPA for placement?"}
+{"split": "test", "label": "simple", "query": "how much is the caution deposit?"}
+{"split": "test", "label": "simple", "query": "when must a lost ID card be reported?"}
+{"split": "test", "label": "complex", "query": "contrast the old and new evaluation schemes"}
+{"split": "test", "label": "complex", "query": "give me a summary of the maintenance manual"}
+{"split": "test", "label": "complex", "query": "what exceptions exist to the no-refund rule and who grants them"}
+{"split": "test", "label": "complex", "query": "which policies mention contractors"}
+{"split": "test", "label": "complex", "query": "turn the placement brochure into practice questions"}
+{"split": "test", "label": "complex", "query": "explain how leave, attendance and exam eligibility are connected"}
+{"split": "test", "label": "complex", "query": "is the 2025 travel policy better for junior staff than the 2024 one?"}
+{"split": "test", "label": "complex", "query": "list every form a new student has to submit and where"}
+{"split": "test", "label": "complex", "query": "remember that my department is Computer Engineering"}
+{"split": "test", "label": "complex", "query": "what documents do I have in here?"}
+{"split": "test", "label": "complex", "query": "how do the three safety procedures overlap"}
+{"split": "test", "label": "complex", "query": "walk me through the complaint process and its time limits"}

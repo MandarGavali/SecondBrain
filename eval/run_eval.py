@@ -16,8 +16,8 @@ from pathlib import Path
 from dotenv import load_dotenv
 load_dotenv()
 
-OFF = {"GRAPH_MODE": "adaptive", "ENABLE_VERIFY": "0", "ENABLE_LOMCP": "0", "ENABLE_AAM": "0", "ENABLE_MEMORY": "0"}
-FULL = {"GRAPH_MODE": "adaptive", "FORCE_ROUTE": "", "ENABLE_ROUTER": "1", "ENABLE_VERIFY": "1",
+OFF = {"GRAPH_MODE": "adaptive", "ROUTER_MODE": "hybrid", "ENABLE_VERIFY": "0", "ENABLE_LOMCP": "0", "ENABLE_AAM": "0", "ENABLE_MEMORY": "0"}
+FULL = {"GRAPH_MODE": "adaptive", "FORCE_ROUTE": "", "ENABLE_ROUTER": "1", "ROUTER_MODE": "hybrid", "ENABLE_VERIFY": "1",
         "ENABLE_LOMCP": "1", "ENABLE_AAM": "1", "ENABLE_MEMORY": "1"}
 CONFIGS = {
     "A_naive": {**OFF, "FORCE_ROUTE": "simple"},      # question -> top-k search -> Gemini -> answer
@@ -27,11 +27,13 @@ CONFIGS = {
     "full_no_lomcp": {**FULL, "ENABLE_LOMCP": "0"},
     "full_no_verify": {**FULL, "ENABLE_VERIFY": "0"},
     "full_no_aam": {**FULL, "ENABLE_AAM": "0"},
+    "full_encoder_router": {**FULL, "ROUTER_MODE": "encoder"},  # second router variant (P1)
 }
 
 
 def main(queries_path, out_path, names):
     from secondbrain.agent.service import run_turn   # import after dotenv so settings see the env
+    from secondbrain.storage.sessions import stage_latencies
 
     unknown = [n for n in names if n not in CONFIGS]
     if unknown:
@@ -64,10 +66,13 @@ def main(queries_path, out_path, names):
                     "answerable": row.get("answerable", True), "gold": row.get("gold", ""),
                     "route": r.get("route"), "answer": r.get("answer", ""), "confidence": r.get("confidence"),
                     "confidence_score": r.get("confidence_score"), "abstained": r.get("abstained"),
-                    "grounded": r.get("grounded"), "contexts": [e["text"] for e in r.get("evidence", [])],
+                    "grounded": r.get("grounded"), "draft_answer": r.get("draft_answer"), "contexts": [e["text"] for e in r.get("evidence", [])],
                     "sources": [f"{s['document']}, p. {s['page']}" for s in r.get("sources", [])],
-                    "latency_ms": m.get("latency_ms"), "tokens": m.get("tokens"), "llm_calls": m.get("llm_calls"),
+                    "latency_ms": m.get("latency_ms"), "stages_ms": stage_latencies(m), "tokens": m.get("tokens"),
+                    "prompt_tokens": m.get("prompt_tokens"), "completion_tokens": m.get("completion_tokens"), "llm_calls": m.get("llm_calls"),
                     "retries": m.get("retries"), "tools": m.get("tools_selected"),
+                    "tool_fallback": bool(m.get("tool_fallback")), "step_confidence": m.get("step_confidence"),
+                    "posterior": m.get("route_probs"),
                     "schema_tokens_full": m.get("schema_tokens_full"),
                     "schema_tokens_selected": m.get("schema_tokens_selected"), "error": error,
                 }, ensure_ascii=False) + "\n")

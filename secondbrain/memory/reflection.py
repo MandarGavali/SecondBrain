@@ -96,7 +96,7 @@ def reflect_session(user_id: str, transcript: list[dict], *, memory=None, store=
 def reconcile_facts(user_id: str, facts: list[str], *, memory=None, store=None, llm_call=None) -> dict:
     """If sim(f, m) >= tau and the judge says CONTRADICTS: deprecate m and store f with a pointer to it.
 
-    memory: object with search_memory, save_memory and deprecate_memory
+    memory: object with search_memory, save_memory, refresh_memory and deprecate_memory
     store : MemoryStatusStore-like audit trail (deprecated_ids, deprecate)
     """
     if memory is None:
@@ -118,6 +118,8 @@ def reconcile_facts(user_id: str, facts: list[str], *, memory=None, store=None, 
         labels = judge_conflicts(fact, candidates, llm_call) if candidates else {}
         contradicted = [candidates[i] for i, lab in labels.items() if lab == "CONTRADICTS"]
         if any(lab == "SAME" for lab in labels.values()) and not contradicted:
+            for i in (i for i, lab in labels.items() if lab == "SAME"):
+                memory.refresh_memory(candidates[i]["id"])
             stats["skipped_same"] += 1
             continue
 

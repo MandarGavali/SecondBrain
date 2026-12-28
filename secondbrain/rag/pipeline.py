@@ -5,7 +5,7 @@ from secondbrain.documents import registry, review
 from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
 from secondbrain.rag.loaders.document_loader import load_document
 from secondbrain.rag.processors.chunker import chunk_documents
-from secondbrain.rag.processors.quality_filter import apply_coherence, screen_chunks
+from secondbrain.rag.processors.quality_filter import screen_chunks
 from secondbrain.rag.vectorstore.qdrant_store import upsert_chunks
 
 logger = get_logger("rag.pipeline")
@@ -26,14 +26,7 @@ def ingest_document(path: str, doc_id: str, name: str) -> dict:
 
     kept, flagged, quality = chunks, [], None
     if settings.quality_enabled:
-        kept, flagged, quality = screen_chunks(chunks)
-    vectors = get_embedding_model().embed_documents([c.page_content for c in kept]) if kept else []
-    if settings.quality_enabled and kept:
-        keep = apply_coherence(kept, vectors)
-        flagged += [c for c, ok in zip(kept, keep) if not ok]
-        vectors = [v for v, ok in zip(vectors, keep) if ok]
-        kept = [c for c, ok in zip(kept, keep) if ok]
-        quality.update(kept=len(kept), flagged=len(flagged))
+        kept, flagged, quality = screen_chunks(chunks, {p.metadata["page_index"]: p.page_content for p in pages})
     if flagged:
         review.save_flagged(doc_id, flagged)
     registry.set_status(doc_id, registry.QUALITY_CHECKED, quality=quality)
@@ -42,7 +35,7 @@ def ingest_document(path: str, doc_id: str, name: str) -> dict:
         raise DocumentRejected("No chunk passed the quality check."
                                + (" The flagged chunks are waiting for review." if flagged else ""))
 
-    upsert_chunks(kept, vectors)
+    upsert_chunks(kept, get_embedding_model().embed_documents([c.page_content for c in kept]))
     registry.set_status(doc_id, registry.EMBEDDED)
     replaced = registry.deprecate_older_versions(doc_id, name) if settings.replace_same_name else []
     registry.set_status(doc_id, registry.INDEXED, chunks_indexed=len(kept))

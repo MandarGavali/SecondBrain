@@ -2,7 +2,7 @@ import re
 
 from langchain_core.messages import AIMessage
 
-from secondbrain.rag.llm.gemini_llm import _recent, ask_llm
+from secondbrain.rag.llm.gemini_llm import UNTRUSTED_NOTE, _recent, ask_llm
 
 _FOLLOW_UP = re.compile(
     r"\b(it|its|they|them|their|those|these|this one|that one|he|she|his|her|the same|the above|previous|earlier)\b"
@@ -11,11 +11,16 @@ _FOLLOW_UP = re.compile(
 )
 
 
-def rewrite_query(query: str) -> str:
-    """Rewrite a query that retrieved weak evidence. Used at most once per turn."""
+def rewrite_query(query: str, evidence: list[dict] | None = None) -> str:
+    """Rewrite(q, E): a new wording, given the passages that did not answer it. Used at most once per turn."""
+    found = "\n".join(f'<document name="{e.get("document")}">{e["text"][:200].replace("</document>", "")}</document>'
+                      for e in (evidence or [])[:4])
     return ask_llm("Rewrite this question so that a semantic search over an organization's documents finds better "
                    "passages. Use the words a policy or manual would use and keep the meaning. Do not answer it. "
-                   f"Return only the rewritten question.\n\nQuestion: {query}") or query
+                   "Return only the rewritten question.\n\n"
+                   + (f"The first search found only these passages, which did not answer it, so use other terms. "
+                      f"{UNTRUSTED_NOTE}\n{found}\n\n" if found else "")
+                   + f"Question: {query}") or query
 
 
 def needs_context(query: str, history: list) -> bool:

@@ -1,9 +1,9 @@
-"""The agent workflow (SRS 3.4.3).
+"""The agent workflow (SRS 3.4.3, IEEE paper Algorithm 1).
 
 contextualize -> classify (P1) -> recall_memory -> select_tools (P2)
   level 0 no_search: chat
   level 1 simple:    retrieve -> grade -> generate -> verify
-  level 2 complex:   agent <-> tools -> collect_evidence -> verify
+  level 2 complex:   agent -> tools -> monitor -> agent ... -> collect_evidence -> verify
 verify (P4 stage 2): deliver, or rewrite and retry once, or abstain and escalate to a person.
 """
 import time
@@ -43,6 +43,8 @@ SEARCH_TOOL = "search_documents"
 NO_INFO_MESSAGE = "I couldn't find relevant information in your documents for this question."
 SEARCH_DOWN_MESSAGE = "Document search is not available right now, so I can't answer this. Please try again shortly."
 FALLBACK_MESSAGE = "I wasn't able to produce an answer. Please try rephrasing your question."
+WEAK_NOTE = ("[weak match: these passages may not answer the question. Do not rely on them unless they state the "
+             "answer directly; search again with other words or say it was not found.]")
 _FIXED_MESSAGES = (NO_INFO_MESSAGE, SEARCH_DOWN_MESSAGE, FALLBACK_MESSAGE)
 
 
@@ -52,8 +54,11 @@ def abstain_message() -> str:
             "You can also rephrase it or upload the document that covers it.")
 
 
-def _metric(state, key: str, t0: float, **extra) -> dict:
+def _metric(state, key: str, t0: float, phase: str | None = None, **extra) -> dict:
+    """Metrics with the node's time added. `phase`: the query state entered (SRS 6.4.4)."""
     m = dict(state.get("metrics") or {})
+    if phase and (m.get("states") or [None])[-1] != phase:
+        m["states"] = [*(m.get("states") or []), phase]
     m[key] = round(m.get(key, 0) + (time.perf_counter() - t0) * 1000, 1)  # a node can run twice (retry)
     m.update(extra)
     return m
@@ -87,7 +92,8 @@ def new_turn_input(query: str, user_id: str) -> dict:
         "confidence_label": None,
         "abstained": False,
         "needs_review": False,
-        "metrics": {},
+        "draft_answer": None,
+        "metrics": {"states": ["Received"]},
     }
 
 
@@ -129,7 +135,7 @@ def classify_node(state: AdaptiveState) -> dict:
         label, method, probs = result["label"], result["method"], result["probs"]
     logger.info(f"route={label} method={method}")
     return {"route": label, "route_method": method, "route_probs": probs,
-            "metrics": _metric(state, "t_classify_ms", t0)}
+            "metrics": _metric(state, "t_classify_ms", t0, "Classified")}
 
 
 def after_classify(state: AdaptiveState) -> str:
@@ -160,7 +166,7 @@ def chat_node(state: AdaptiveState) -> dict:
     t0 = time.perf_counter()
     answer = run_chat_agent(query=state["user_query"], history=_history(state),
                             memory=state.get("memory_context") or "")
-    return {"answer": message_text(answer), "metrics": _metric(state, "t_chat_ms", t0)}
+    return {"answer": message_text(answer), "metrics": _metric(state, "t_chat_ms", t0, "Generating")}
 
 
 # ------------------------------------------------------------------ P2: tools
@@ -215,7 +221,8 @@ def agent_node(state: AdaptiveState) -> dict:
 
     steps = (state.get("agent_steps") or 0) + 1
     return {"messages": [response], "agent_steps": steps, "selected_tools": list(names), "tool_fallback": fallback,
-            "metrics": _metric(state, "t_agent_ms", t0, agent_steps=steps, tool_fallback=fallback)}
+            "metrics": _metric(state, "t_agent_ms", t0, None if getattr(response, "tool_calls", None) else "Generating",
+                               agent_steps=steps, tool_fallback=fallback)}
 
 
 def agent_decision(state: AdaptiveState) -> str:
@@ -223,6 +230,33 @@ def agent_decision(state: AdaptiveState) -> str:
     if getattr(last, "tool_calls", None) and (state.get("agent_steps") or 0) < settings.max_agent_steps:
         return "tools"
     return "done"
+
+
+def monitor_node(state: AdaptiveState) -> dict:
+    """Runtime confidence of the intermediate steps, without a model call.
+
+    Each search step is rated by its best similarity. After a weak step the agent is told that the passages may not
+    answer the question, so it does not build on them; after two weak steps in a row the loop ends.
+    """
+    t0 = time.perf_counter()
+    steps = list((state.get("metrics") or {}).get("step_confidence") or [])
+    replaced = []
+    for m in reversed(state["messages"]):  # the results of the last tool call(s)
+        if not isinstance(m, ToolMessage):
+            break
+        if isinstance(m.artifact, list):
+            top = max((e.get("score") or 0.0 for e in m.artifact if isinstance(e, dict)), default=0.0)
+            steps.append(round(top, 3))
+            if top < settings.step_min_sim and settings.enable_verify:
+                replaced.append(ToolMessage(content=f"{WEAK_NOTE}\n{message_text(m.content)}", artifact=m.artifact,
+                                            tool_call_id=m.tool_call_id, name=m.name, id=m.id))
+    return {"messages": replaced, "metrics": _metric(state, "t_tools_ms", t0, "Retrieving", step_confidence=steps)}
+
+
+def after_monitor(state: AdaptiveState) -> str:
+    last_two = ((state.get("metrics") or {}).get("step_confidence") or [])[-2:]
+    weak = len(last_two) == 2 and all(c < settings.step_min_sim for c in last_two)
+    return "collect_evidence" if weak and settings.enable_verify else "agent"
 
 
 def _merge(*groups: list[dict]) -> list[dict]:
@@ -268,9 +302,9 @@ def retrieve_node(state: AdaptiveState) -> dict:
     except Exception as e:
         logger.warning(f"retrieval failed: {type(e).__name__}")
         return {"evidence": kept, "answer": None if kept else SEARCH_DOWN_MESSAGE,
-                "metrics": _metric(state, "t_retrieve_ms", t0, retrieval_failed=True)}
+                "metrics": _metric(state, "t_retrieve_ms", t0, "Retrieving", retrieval_failed=True)}
     return {"evidence": _merge(kept, [doc_to_evidence(doc, score) for doc, score in pairs]), "answer": None,
-            "metrics": _metric(state, "t_retrieve_ms", t0)}
+            "metrics": _metric(state, "t_retrieve_ms", t0, "Retrieving")}
 
 
 def grade_node(state: AdaptiveState) -> dict:
@@ -306,10 +340,10 @@ def generate_node(state: AdaptiveState) -> dict:
         evidence = [e for e in evidence if e.get("relevant")]
     memory = state.get("memory_context") or ""
     if not evidence and not memory:
-        return {"answer": NO_INFO_MESSAGE, "metrics": _metric(state, "t_generate_ms", t0)}
+        return {"answer": NO_INFO_MESSAGE, "metrics": _metric(state, "t_generate_ms", t0, "Generating")}
     answer = generate_grounded_answer(query=_query(state), documents=[evidence_to_doc(e) for e in evidence],
                                       history=_history(state), memory=memory)
-    return {"answer": strip_verbal_confidence(answer), "metrics": _metric(state, "t_generate_ms", t0)}
+    return {"answer": strip_verbal_confidence(answer), "metrics": _metric(state, "t_generate_ms", t0, "Generating")}
 
 
 # ------------------------------------------------------------------ P4 stage 2: confidence gate
@@ -320,7 +354,7 @@ def verify_node(state: AdaptiveState) -> dict:
     answer = state.get("answer") or ""
 
     def out(**kw):
-        return {"metrics": _metric(state, "t_verify_ms", t0), **kw}
+        return {"metrics": _metric(state, "t_verify_ms", t0, "Verified"), "draft_answer": answer, **kw}
 
     if not settings.enable_verify:
         return out(confidence_label=None, confidence_score=None, is_grounded=None)
@@ -357,7 +391,7 @@ def rewrite_node(state: AdaptiveState) -> dict:
     t0 = time.perf_counter()
     query = _query(state)
     try:
-        rewritten = rewrite_query(query)
+        rewritten = rewrite_query(query, state.get("evidence"))
     except GeminiError:
         rewritten = query  # still retry with more passages
     return {"rewritten_query": rewritten, "retries": (state.get("retries") or 0) + 1, "graded": None,
@@ -399,7 +433,7 @@ def finalize_node(state: AdaptiveState) -> dict:
         except Exception as e:
             logger.warning(f"per-turn memory save failed: {type(e).__name__}")
 
-    return {"answer": answer, "messages": new_msgs, "metrics": _metric(state, "t_finalize_ms", t0)}
+    return {"answer": answer, "messages": new_msgs, "metrics": _metric(state, "t_finalize_ms", t0, "Escalated" if state.get("abstained") else "Delivered")}
 
 
 # ------------------------------------------------------------------ graph
@@ -408,6 +442,7 @@ def create_adaptive_graph(checkpointer=None):
     for name, node in {
         "contextualize": contextualize_node, "classify": classify_node, "recall_memory": recall_memory_node,
         "chat": chat_node, "select_tools": select_tools_node, "agent": agent_node, "tools": tool_node,
+        "monitor": monitor_node,
         "collect_evidence": collect_evidence_node, "retrieve": retrieve_node, "grade": grade_node,
         "generate": generate_node, "verify": verify_node, "rewrite": rewrite_node, "abstain": abstain_node,
         "finalize": finalize_node,
@@ -422,7 +457,8 @@ def create_adaptive_graph(checkpointer=None):
     b.add_edge("chat", "finalize")
     b.add_conditional_edges("select_tools", after_select_tools, ["agent", "retrieve"])
     b.add_conditional_edges("agent", agent_decision, {"tools": "tools", "done": "collect_evidence"})
-    b.add_edge("tools", "agent")
+    b.add_edge("tools", "monitor")
+    b.add_conditional_edges("monitor", after_monitor, ["agent", "collect_evidence"])
     b.add_conditional_edges("collect_evidence", after_collect, ["generate", "retrieve", "verify"])
     b.add_edge("retrieve", "grade")
     b.add_conditional_edges("grade", after_grade, ["generate", "rewrite", "abstain", "finalize"])

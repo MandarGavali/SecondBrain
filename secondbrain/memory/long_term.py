@@ -1,4 +1,6 @@
+import math
 import os
+from datetime import datetime, timezone
 from typing import List, Dict, Any
 
 os.environ.setdefault("MEM0_TELEMETRY", "False")  # before the import: Mem0 reads it at import time
@@ -9,6 +11,14 @@ from secondbrain.config import settings
 from secondbrain.core.logger import get_logger
 
 logger = get_logger("memory.long_term")
+
+
+def _age_days(created_at: str | None) -> float:
+    try:
+        return max(0.0, (datetime.now(timezone.utc) - datetime.fromisoformat(created_at)).total_seconds() / 86400)
+    except (TypeError, ValueError):
+        return 0.0
+
 
 
 class LongTermMemory:
@@ -75,10 +85,22 @@ class LongTermMemory:
         from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
 
         vector = get_embedding_model().embed_query(query)
-        hits = self.memory.vector_store.search(query=query, vectors=vector, top_k=limit,
+        decay = settings.memory_decay
+        hits = self.memory.vector_store.search(query=query, vectors=vector, top_k=limit * 4 if decay > 0 else limit,
                                                filters={"user_id": user_id, "status": "active"})
-        return {"results": [{"id": str(h.id), "memory": h.payload.get("data", ""), "score": float(h.score),
-                             "created_at": h.payload.get("created_at")} for h in hits]}
+        found = [{"id": str(h.id), "memory": h.payload.get("data", ""), "score": float(h.score),
+                  "created_at": h.payload.get("created_at")} for h in hits]
+        if decay > 0:  # comparison baseline: s' = s * exp(-lambda * age in days)
+            for m in found:
+                m["score"] *= math.exp(-decay * _age_days(m["created_at"]))
+            found.sort(key=lambda m: m["score"], reverse=True)
+        return {"results": found[:limit]}
+
+    def refresh_memory(self, memory_id: str) -> None:
+        """The user stated the same fact again: only its timestamp changes."""
+        store = self.memory.vector_store
+        store.client.set_payload(store.collection_name, points=[memory_id], wait=True,
+                                 payload={"updated_at": datetime.now(timezone.utc).isoformat()})
 
     def deprecate_memory(self, memory_id: str, superseded_by: str | None) -> None:
         """Mark the stored vector itself, keeping it for the audit trail."""

@@ -31,17 +31,19 @@ def grade_documents(query: str, documents: list[Document]) -> list[int]:
 
 
 def assess_answer(query: str, answer: str, documents: list[Document]) -> tuple[list[int], float, str]:
-    """(relevant passage indexes, groundedness g in [0, 1], reason) from a single model call."""
+    """(relevant passage indexes, g = supported claims / claims, reason) from a single model call."""
     data = parse_json(ask_llm(
         "You check answers of a document assistant.\n"
         "1. relevant: ids of the passages that contain information needed to answer the question. Same topic is "
         "not enough. Use [] if no passage contains the answer.\n"
-        "2. groundedness: share of the answer's factual claims that the passages state directly, 0.0 to 1.0. "
-        "Numbers, dates and names must match exactly. Use 0.0 if the answer says the information was not found.\n"
+        "2. claims: number of separate factual claims in the answer. supported: how many of them the passages state "
+        "directly; numbers, dates and names must match exactly. An answer that says the information was not found "
+        "has 0 claims.\n"
         f"3. reason: at most 12 words.\n{UNTRUSTED_NOTE}\n"
-        'Return ONLY JSON: {"relevant": [ids], "groundedness": 0.0, "reason": "..."}\n\n'
+        'Return ONLY JSON: {"relevant": [ids], "claims": 0, "supported": 0, "reason": "..."}\n\n'
         f"Question: {query}\n\nAnswer: {answer}\n\nPassages:\n{format_passages(documents)}"))
-    if not isinstance(data, dict) or "relevant" not in data:
+    if not isinstance(data, dict) or "relevant" not in data or "claims" not in data:
         raise ValueError("unreadable assessment reply")
-    g = max(0.0, min(1.0, float(data.get("groundedness") or 0.0)))
+    claims, supported = int(data["claims"] or 0), int(data.get("supported") or 0)
+    g = max(0.0, min(1.0, supported / claims)) if claims > 0 else 0.0
     return _ids(data["relevant"], len(documents)), g, str(data.get("reason") or "")

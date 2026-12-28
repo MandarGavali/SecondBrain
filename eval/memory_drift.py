@@ -1,77 +1,115 @@
-"""P3 experiment: stale-fact retrieval rate with and without AAM.
+"""P3 experiments of the IEEE paper.
 
-For each pair in memory_conflicts.jsonl (old fact, new fact, probe question):
-  write old -> (reflect) -> write new -> (reflect) -> recall with the probe.
-A pair is STALE if the recalled active memories still contain the old fact's distinctive
-value (field "old_value") and FRESH if they contain "new_value".
+    python -m eval.memory_drift recall [aam|decay|none ...]   outdated facts after an update (default: all three)
+    python -m eval.memory_drift detect                        precision, recall and F1 of conflict detection
 
-  ENABLE_AAM=1: facts go through reflect_session (conflict judge + deprecation),
-                recall is filtered by the Mongo status table.
-  ENABLE_AAM=0: baseline -- facts are written with Mem0's own per-turn inference
-                (extract_and_save_memory), recall is unfiltered.
-
-Usage:  python -m eval.memory_drift eval/data/memory_conflicts.jsonl out/memory_drift.csv
-Each line: {"id": "c01", "old": "...", "new": "...", "probe": "...", "old_value": "2 days", "new_value": "3 days"}
-LLM cost per pair: ~4 Gemini calls with AAM, ~2 without -- mind the free-tier daily quota.
+recall: one user has facts that later change and facts that stay valid. Each question is asked before and after the
+update. Systems: AAM; age decay s' = s * exp(-lambda * days) without conflict handling; no drift handling.
+  ORR              obsolete retrieval rate, mean of |top-k and obsolete| / k   (k = 5, lower is better)
+  current first    the new fact is ranked first
+  valid first      an old fact that is still true is ranked first (age decay can lose these)
+detect: hand-labelled pairs; a pair counts as detected if sim >= tau and the judge says CONTRADICTS.
+Uses its own memory collection, so stored memories are not touched.
 """
-import csv
 import json
 import os
 import sys
-import time
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from dotenv import load_dotenv
 load_dotenv()
+os.environ["MEMORIES_COLLECTION"] = os.getenv("EVAL_MEMORIES_COLLECTION", "eval_memories")
+
+K, DECAY = 5, 0.01  # lambda = 0.01 per day halves a score after about 70 days
+STABLE = [
+    ("I study Artificial Intelligence and Data Science.", "What do I study?"),
+    ("The project group has four members.", "How many members does the project group have?"),
+    ("My roll number is A-58.", "What is my roll number?"),
+    ("I am allergic to peanuts.", "What am I allergic to?"),
+    ("The lab is in building C.", "In which building is the lab?"),
+]
 
 
-def _write(user_id: str, fact: str, aam: bool) -> None:
+def _rows(path):
+    return [json.loads(line) for line in open(path, encoding="utf-8") if line.strip()]
+
+
+def _save(memory, user: str, fact: str, days_old: float) -> str:
+    from secondbrain.rag.llm.gemini_llm import execute_with_retry
+
+    at = (datetime.now(timezone.utc) - timedelta(days=days_old)).isoformat()
+    r = execute_with_retry(memory.save_memory, user_id=user, messages=[{"role": "user", "content": fact}],
+                           metadata={"created_at": at}, infer=False)
+    return r["results"][0]["id"]
+
+
+def recall(system: str) -> dict:
     from secondbrain.memory.memory_manager import get_memory_manager
-    from secondbrain.memory.reflection import reflect_session
+    from secondbrain.memory.reflection import filter_active, reconcile_facts
+    from secondbrain.rag.llm.gemini_llm import execute_with_retry
 
-    if aam:
-        reflect_session(user_id, [{"role": "user", "content": fact}])
-    else:
-        get_memory_manager().extract_and_save_memory(user_id=user_id, user_message=fact, assistant_message="Noted.")
+    os.environ["ENABLE_AAM"] = "1" if system == "aam" else "0"
+    os.environ["MEMORY_DECAY"] = str(DECAY) if system == "decay" else "0"
+    memory, user = get_memory_manager().long_term, f"drift-{system}-{uuid.uuid4().hex[:8]}"
+    pairs = _rows("eval/data/memory_conflicts.jsonl")
+
+    def ask(question):
+        found = execute_with_retry(memory.search_memory, user_id=user, query=question, limit=K)
+        return filter_active(found, user)["results"]
+
+    for fact, _ in STABLE:
+        _save(memory, user, fact, days_old=200)
+    old_ids = {p["id"]: _save(memory, user, p["old"], days_old=120) for p in pairs}
+    before = sum(bool(r := ask(p["probe"])) and r[0]["id"] == old_ids[p["id"]] for p in pairs)
+    for p in pairs:
+        if system == "aam":
+            execute_with_retry(reconcile_facts, user, [p["new"]])
+        else:
+            _save(memory, user, p["new"], days_old=1)
+    obsolete = set(old_ids.values())
+    after = [ask(p["probe"]) for p in pairs]
+    n = len(pairs)
+    return {
+        "system": system, "right before update": before / n,
+        "ORR": sum(sum(m["id"] in obsolete for m in r) / K for r in after) / n,
+        "current first": sum(bool(r) and p["new_value"].lower() in r[0]["memory"].lower() for p, r in zip(pairs, after)) / n,
+        "valid first": sum(bool(r := ask(q)) and r[0]["memory"].lower() == f.lower() for f, q in STABLE) / len(STABLE),
+    }
 
 
-def _recall(user_id: str, probe: str) -> list[str]:
-    from secondbrain.memory.memory_manager import get_memory_manager
-    from secondbrain.memory.reflection import filter_active
+def f1(predicted: list[bool], actual: list[bool]) -> dict:
+    tp = sum(p and a for p, a in zip(predicted, actual))
+    precision = tp / sum(predicted) if any(predicted) else 0.0
+    rec = tp / sum(actual) if any(actual) else 0.0
+    return {"precision": precision, "recall": rec, "F1": 2 * precision * rec / (precision + rec) if tp else 0.0}
 
-    found = get_memory_manager().get_long_term(user_id=user_id, query=probe)
-    return [m.get("memory", "") for m in filter_active(found, user_id)["results"]]
 
+def detect() -> dict:
+    from secondbrain.config import settings
+    from secondbrain.lomcp.predictor import cosine
+    from secondbrain.memory.reflection import judge_conflicts
+    from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
 
-def main(pairs_path, out_path):
-    aam = os.getenv("ENABLE_AAM", "1").strip().lower() in {"1", "true", "yes", "on"}
-    rows = [json.loads(l) for l in open(pairs_path, encoding="utf-8") if l.strip()]
-    stale = fresh = 0
-    with open(out_path, "w", newline="", encoding="utf-8") as fh:
-        w = csv.writer(fh)
-        w.writerow(["id", "aam", "stale", "fresh", "recalled", "error"])
-        for row in rows:
-            user_id = f"drift-{'aam' if aam else 'base'}-{uuid.uuid4().hex[:8]}"  # isolated memory per pair
-            error, recalled = "", []
-            try:
-                _write(user_id, row["old"], aam)
-                _write(user_id, row["new"], aam)
-                time.sleep(1)  # Qdrant indexing is near-instant, but give it a beat
-                recalled = _recall(user_id, row["probe"])
-            except Exception as e:
-                error = f"{type(e).__name__}: {e}"[:300]
-            text = " ".join(recalled).lower()
-            is_stale = row["old_value"].lower() in text
-            is_fresh = row["new_value"].lower() in text
-            stale += is_stale
-            fresh += is_fresh
-            w.writerow([row["id"], aam, is_stale, is_fresh, " || ".join(recalled), error])
-            fh.flush()
-            print(f"{row['id']}: stale={is_stale} fresh={is_fresh} {error}", flush=True)
-
-    n = len(rows) or 1
-    print(f"\nENABLE_AAM={int(aam)}  stale-fact rate = {stale / n:.0%}   fresh-fact rate = {fresh / n:.0%}")
+    pairs = _rows("eval/data/memory_pairs.jsonl")
+    model = get_embedding_model()
+    stored, new = model.embed_documents([p["stored"] for p in pairs]), model.embed_documents([p["new"] for p in pairs])
+    predicted = []
+    for p, a, b in zip(pairs, stored, new):
+        sim = cosine(a, b)
+        label = "below tau"
+        if sim >= settings.aam_sim_threshold:
+            label = judge_conflicts(p["new"], [{"memory": p["stored"]}]).get(0, "unreadable")
+        predicted.append(label == "CONTRADICTS")
+        if (label == "CONTRADICTS") != (p["label"] == "CONTRADICTS"):
+            print(f"  wrong: {p['label']} judged {label} (sim {sim:.2f}): {p['stored']} / {p['new']}")
+    return {"pairs": len(pairs), **f1(predicted, [p["label"] == "CONTRADICTS" for p in pairs])}
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2])
+    from eval.report import to_markdown
+
+    if sys.argv[1:2] == ["detect"]:
+        print(to_markdown([detect()]))
+    else:
+        print(to_markdown([recall(s) for s in (sys.argv[2:] or ["aam", "decay", "none"])]))

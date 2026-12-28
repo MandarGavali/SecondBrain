@@ -86,7 +86,7 @@ def test_list_shaped_replies_are_read(monkeypatch):
     from langchain_core.messages import AIMessage
     from secondbrain.rag.services import hallucination_checker_service as h
 
-    text = '```json\n{"relevant": [1, 9, "x"], "groundedness": 0.75, "reason": "ok"}\n```'
+    text = '```json\n{"relevant": [1, 9, "x"], "claims": 4, "supported": 3, "reason": "ok"}\n```'
     monkeypatch.setattr(gemini_llm, "call_llm", lambda m: AIMessage(content=[{"type": "text", "text": text}]))
     assert h.assess_answer("q", "a", [Document(page_content="p")]) == ([0], 0.75, "ok")
 

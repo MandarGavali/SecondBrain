@@ -263,33 +263,40 @@ SecondBrain/
 
 # 🔬 Research Extensions
 
-The four research components follow the SRS. [`docs/SRS_TRACEABILITY.md`](docs/SRS_TRACEABILITY.md) maps every
-SRS requirement and test case to the code and lists what is still open.
+The four research components follow the SRS and the equations of the IEEE paper.
+[`docs/TRACEABILITY.md`](docs/TRACEABILITY.md) maps the claims of every project document to the code and lists what is
+still open.
 
 ### P1: query-complexity router (`routing/classifier.py`)
 Every question gets a probability for each level: `no_search`, `simple` (one retrieval) or `complex` (agent loop).
-Clear cases come from rules, the others from Gemini. The router takes the **cheapest level whose cumulative
+Clear cases come from rules, the others from a few-shot prompt. The router takes the **cheapest level whose cumulative
 probability reaches 1 − ε** (ε = 0.10), because sending a hard question down the cheap path is the costlier mistake.
-If the classification fails, the question is treated as `complex`.
+If the classification fails, the question is treated as `complex`. `ROUTER_MODE=encoder` is the second variant of the
+paper: a classifier trained on question embeddings (`python -m eval.router train`), which needs no model call.
 
 ### P2: LO-MCP (`lomcp/`)
 The tool manifest (schema and description vector of every tool) is cached in Redis and rebuilt only when a tool
-changes. Only tools with similarity ≥ θ_t (0.35) that are close to the best match are exposed (k ≤ 3), and document
-search always is. If the agent misses a tool it calls `request_tools`, and the full manifest is loaded once.
+changes. Only tools with similarity ≥ θ_t (0.35) and within δ (0.05) of the best match are exposed (k ≤ 3), and
+document search always is. The agent has document tools and memory tools (`remember`, `forget`, `list_memories`). If the agent misses a tool it calls `request_tools`, and the full manifest is loaded once.
 External MCP clients get the same selection through `discover_tools`.
 
 ### P3: AAM, asynchronous anti-drift memory (`memory/reflection.py`)
 When a chat ends, a queued job extracts lasting facts and finds stored memories with similarity ≥ τ (0.80). An LLM
 judge labels each pair `SAME`, `CONTRADICTS` or `UNRELATED`. A contradicted memory is marked deprecated in Qdrant with
 a pointer to its successor, and the change is kept in MongoDB as an audit trail. Deprecated memories are never recalled.
+A repeated fact only gets a new timestamp.
 
 ### P4: two-stage verification
-**At upload** (`rag/processors/quality_filter.py`): tables of contents, symbol noise and duplicates are rejected.
-Other chunks get a score Q(c) from length, share of letters, share of real words and, in documents with 8 or more
-chunks, consistency with the rest of the document. Chunks below θ₁ (0.50) and very short sentences are flagged for review.
+**At upload** (`rag/processors/quality_filter.py`): repeated headers and footers are removed; tables of contents, symbol
+noise and duplicates are rejected. Every other chunk gets `Q(c) = 0.7·s_ce + 0.3·h`: `s_ce` is the agreement of the chunk
+with its source page, rated by a small local cross-encoder (`cross_encoder.py`), and `h` a length check times the share of
+ordinary text. Chunks below θ₁ (0.50), garbled text and very short sentences are flagged for review.
+
+**In the agent loop**: each search step is rated by its best similarity. A weak step is marked for the agent, and two weak
+steps in a row end the loop, so an early mistake is not built upon.
 
 **At answer time** (`verification/confidence.py`): `C = 0.4·s_top + 0.3·r + 0.3·g` (top similarity, share of passages
-graded relevant, groundedness). An answer is delivered if C ≥ θ₂ (0.60) and it is not ungrounded. Otherwise the
+graded relevant, share of the answer's claims the passages support). An answer is delivered if C ≥ θ₂ (0.60) and it is not ungrounded. Otherwise the
 question is rewritten and retried once; after that the system abstains and passes it to a person (`/review/escalations`).
 
 ## Workflow (`graph/adaptive.py`)
@@ -304,7 +311,8 @@ flowchart TD
   M --> T["select_tools (P2)"]
   T -- simple --> R[retrieve]
   T -- complex --> A[agent]
-  A <--> TN[tools]
+  A -- tool calls --> TN[tools] --> MO[monitor] --> A
+  MO -- two weak steps --> E
   A -- done --> E[collect_evidence]
   R --> GR[grade] --> G[generate]
   G --> V{"verify (P4)"}
@@ -327,9 +335,11 @@ All settings are in `secondbrain/config.py` and are read from the environment on
 | Env var | Default | Meaning |
 |---|---|---|
 | `ROUTER_EPSILON` | `0.10` | ε |
-| `LOMCP_TOP_K` / `LOMCP_MIN_SIM` / `LOMCP_MARGIN` | `3` / `0.35` / `0.08` | k / θ_t / allowed distance to the best tool |
+| `LOMCP_TOP_K` / `LOMCP_MIN_SIM` / `LOMCP_MARGIN` | `3` / `0.35` / `0.05` | k / θ_t / δ |
 | `AAM_SIM_THRESHOLD` | `0.80` | τ |
-| `QUALITY_MIN_SCORE` | `0.50` | θ₁ |
+| `QUALITY_ALPHA` / `QUALITY_MIN_SCORE` | `0.70` / `0.50` | α / θ₁ |
+| `ROUTER_MODE` | `hybrid` | `hybrid` \| `heuristic` \| `llm` \| `encoder` |
+| `STEP_MIN_SIM` | `0.65` | an agent search below this counts as weak |
 | `CONF_ACCEPT` / `CONF_HIGH` | `0.60` / `0.80` | θ₂ / label "High" |
 | `CONF_W_RETRIEVAL` / `CONF_W_RELEVANCE` / `CONF_W_GROUNDED` | `0.40` / `0.30` / `0.30` | w₁ / w₂ / w₃ |
 | `LLM_MODEL` / `LLM_FALLBACK_MODEL` | `gemini-2.5-flash` / `gemini-3.5-flash-lite` | the fallback is used after one failed retry |
@@ -391,25 +401,34 @@ pip install -r requirements-dev.txt && pytest -q      # offline: no network, dat
 python tests/smoke_test.py                            # live: needs the databases and a real key
 ```
 
-Evaluation compares Naive RAG (`A_naive`), standard agentic RAG (`B_agentic`), the full system and four ablations
-(`full_no_router`, `full_no_lomcp`, `full_no_aam`, `full_no_verify`):
+Evaluation compares Naive RAG (`A_naive`), standard agentic RAG (`B_agentic`), the full system, four ablations
+(`full_no_router`, `full_no_lomcp`, `full_no_aam`, `full_no_verify`) and the second router (`full_encoder_router`):
+
+```bash
+python -m eval.all        # everything below in one go, on its own collections; start it again to resume
+```
+
+The single steps:
 
 ```bash
 export DOCUMENTS_COLLECTION=eval_documents MONGO_DB=secondbrain_eval LLM_FALLBACK_MODEL=none
 python -m eval.seed eval/data/sample_corpus
 python -m eval.run_eval eval/data/sample_queries.jsonl out/results.jsonl [config ...]   # start again to resume
 python -m eval.metrics out/results.jsonl              # faithfulness, context precision, answer relevancy
-python -m eval.report out/results.scored.jsonl        # table with quality, p50/p95 latency, tokens
+python -m eval.report out/results.scored.jsonl        # quality, stage latencies against the budget, paired tests
+python -m eval.sweep out/results.jsonl                # coverage against selective error for different theta_2
 
-python -m eval.lomcp_scaling                          # P2 with 40 tools (embeddings only)
-ENABLE_AAM=1 python -m eval.memory_drift eval/data/memory_conflicts.jsonl out/drift.csv   # P3, compare with ENABLE_AAM=0
+python -m eval.router compare hybrid encoder          # P1: accuracy, under- and over-routing for different epsilon
+python -m eval.lomcp_scaling                          # P2: 40 tools, measured and predicted token saving
+python -m eval.memory_drift recall                    # P3: obsolete retrieval rate of AAM, age decay, no handling
+python -m eval.memory_drift detect                    # P3: precision, recall and F1 of conflict detection
 python -m eval.calibrate eval/data/sample_queries.jsonl   # score ranges of answerable and unanswerable questions
-python -m eval.sus pilot.csv                          # usability score of the pilot
+python -m eval.pilot pilot.csv                        # SUS, answer relevance and time saved
 ```
 
 The metrics follow the RAGAS definitions but are implemented in `eval/metrics.py`, because the `ragas` package needs a
-newer LangChain than this project pins. The sample corpus only shows that the tools work; results for the report need
-your own documents and about 100 questions.
+newer LangChain than this project pins. The committed data is small and synthetic; results for the report need your own
+documents and about 100 questions.
 
 ---
 
@@ -496,10 +515,11 @@ Linux / macOS:
 source venv/bin/activate
 ```
 
-Install dependencies:
+Install dependencies and the cross-encoder for the upload check (24 MB, once):
 
 ```bash
 pip install -r requirements.txt
+python -m secondbrain.rag.processors.cross_encoder
 ```
 
 Start the FastAPI server:

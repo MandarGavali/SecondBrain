@@ -13,10 +13,10 @@ class Agent:
 
 
 def create_agent(schemas: list[dict] | None = None) -> Agent:
-    """`schemas` = subset to expose; default = every tool."""
+    """`schemas` = subset to expose; default = the document tools (legacy graph)."""
     if schemas is None:
-        from secondbrain.agent.tools import get_tools
+        from secondbrain.agent.tools import document_tools
         from secondbrain.lomcp.specs import tool_schema
 
-        schemas = [tool_schema(t) for t in get_tools()]
+        schemas = [tool_schema(t) for t in document_tools()]
     return Agent(schemas)

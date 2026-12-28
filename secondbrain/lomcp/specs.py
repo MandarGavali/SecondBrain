@@ -25,6 +25,9 @@ TOOL_EXAMPLES = {
         "create practice questions from my notes",
         "quiz me",
     ],
+    "remember": ["remember that I work in the exam cell", "note that my deadline is Friday", "keep in mind that I prefer short answers"],
+    "forget": ["forget my old address", "delete what you know about my job"],
+    "list_memories": ["what do you remember about me", "show my saved facts", "what do you know about me"],
 }
 
 

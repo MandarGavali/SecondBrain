@@ -3,3 +3,8 @@
 {"id": "c03", "old": "I live in Mumbai.", "new": "I moved to Pune last month.", "probe": "Where do I live?", "old_value": "mumbai", "new_value": "pune"}
 {"id": "c04", "old": "My project deadline is 15 November.", "new": "The project deadline was moved to 30 November.", "probe": "When is my project deadline?", "old_value": "15 november", "new_value": "30 november"}
 {"id": "c05", "old": "I use VS Code as my editor.", "new": "I now use PyCharm instead of VS Code.", "probe": "Which code editor do I use?", "old_value": "vs code", "new_value": "pycharm"}
+{"id": "c06", "old": "The hostel fee is 45,000 rupees per year.", "new": "The hostel fee has been revised to 52,000 rupees per year.", "probe": "How much is the hostel fee?", "old_value": "45,000", "new_value": "52,000"}
+{"id": "c07", "old": "The exam form must be submitted by 10 March.", "new": "The last date for the exam form is now 24 March.", "probe": "When is the last date for the exam form?", "old_value": "10 march", "new_value": "24 march"}
+{"id": "c08", "old": "Purchases above 25,000 rupees need the principal's approval.", "new": "The principal now approves only purchases above 50,000 rupees.", "probe": "Above which amount does a purchase need the principal's approval?", "old_value": "25,000", "new_value": "50,000"}
+{"id": "c09", "old": "My guide is Professor Kulkarni.", "new": "Professor Deshmukh has replaced Professor Kulkarni as my guide.", "probe": "Who is my guide?", "old_value": "guide is professor kulkarni", "new_value": "deshmukh"}
+{"id": "c10", "old": "Our weekly review meeting is on Monday.", "new": "The weekly review meeting has moved to Thursday.", "probe": "On which day is our weekly review meeting?", "old_value": "monday", "new_value": "thursday"}

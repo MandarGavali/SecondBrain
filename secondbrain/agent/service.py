@@ -71,7 +71,7 @@ class _Usage(UsageMetadataCallbackHandler):
 def run_turn(query: str, thread_id=None, user_id: str | None = None, with_evidence: bool = False) -> dict:
     """Single entry point for one chat turn. Returns a dict matching ChatResponse (minus `reflection`).
 
-    with_evidence adds every retrieved passage under "evidence" (for the evaluation).
+    with_evidence adds every retrieved passage and the last draft answer (for the evaluation).
     """
     query = _check_query(query)
     started = time.perf_counter()
@@ -84,9 +84,11 @@ def run_turn(query: str, thread_id=None, user_id: str | None = None, with_eviden
         result = _run_adaptive(query, uid, config)
     else:
         result = _run_legacy(query, uid, config)
-    evidence = result.pop("evidence", [])
+    evidence, draft = result.pop("evidence", []), result.pop("draft_answer", None)
     metrics = result["metrics"]
-    metrics["tokens"] = sum(u.get("total_tokens", 0) for u in usage.usage_metadata.values())
+    for name, key in (("tokens", "total_tokens"), ("prompt_tokens", "input_tokens"),
+                      ("completion_tokens", "output_tokens")):
+        metrics[name] = sum(u.get(key, 0) for u in usage.usage_metadata.values())
     metrics["llm_calls"] = usage.calls
     metrics["latency_ms"] = int((time.perf_counter() - started) * 1000)
 
@@ -100,7 +102,7 @@ def run_turn(query: str, thread_id=None, user_id: str | None = None, with_eviden
     sessions.record_turn(tid, uid, query, result)
     sessions.log_query(tid, query, result)
     if with_evidence:
-        result["evidence"] = evidence
+        result.update(evidence=evidence, draft_answer=draft)
     return result
 
 
@@ -127,6 +129,7 @@ def _run_adaptive(query: str, uid: str, config: dict) -> dict:
         "sources": [] if abstained else build_sources(state.get("evidence") or []),
         "verification_reason": state.get("verification_reason"),
         "evidence": state.get("evidence") or [],
+        "draft_answer": state.get("draft_answer"),
         "metrics": metrics,
     }
 

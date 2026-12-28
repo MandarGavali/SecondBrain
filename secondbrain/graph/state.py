@@ -41,4 +41,5 @@ class AdaptiveState(TypedDict, total=False):
     confidence_label: Optional[str]
     abstained: bool
     needs_review: bool
+    draft_answer: Optional[str]     # last answer that was verified, also kept when the system abstains
     metrics: dict

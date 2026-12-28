@@ -8,8 +8,9 @@ from secondbrain.core.exceptions import DocumentRejected
 from secondbrain.documents import registry, review
 from secondbrain.queues import jobs
 from secondbrain.rag.loaders.document_loader import load_document, safe_name, validate_file
+from secondbrain.rag.processors import cross_encoder
 from secondbrain.rag.processors.chunker import chunk_documents, split_semantic
-from secondbrain.rag.processors.quality_filter import apply_coherence, screen_chunks
+from secondbrain.rag.processors.quality_filter import screen_chunks
 from secondbrain.rag.services.retrieval_service import retrieve_with_scores
 from files import LEAVE, LIBRARY, docx, pdf
 
@@ -126,18 +127,40 @@ def test_approving_a_chunk_revives_a_document_that_had_no_accepted_one(qdrant):
     assert registry.get(r["doc_id"])["status"] == "Indexed" and retrieve_with_scores("hostel gate", k=1)
 
 
-def test_garbled_text_scores_below_the_threshold():
-    garbled = Document(page_content="Th3 pr#ss vlv sttngs rng btwn 1l5 b8r nd xq7 zzkr ghtpl wrnfd kjhgt " * 2, metadata={})
-    good = Document(page_content=LEAVE, metadata={})
-    kept, flagged, stats = screen_chunks([garbled, good])
-    assert kept == [good] and flagged == [garbled] and stats["reasons"] == {"low_score": 1}
+def _garble(text):
+    return text.translate(str.maketrans({"e": "3", "a": "@"}))
 
 
-def test_coherence_never_removes_a_well_formed_chunk(embedder):
-    chunks = [Document(page_content=LEAVE, metadata={"quality_score": 0.9}) for _ in range(9)]
-    chunks.append(Document(page_content="Quantum chromodynamics describes gluons.", metadata={"quality_score": 0.9}))
-    assert all(apply_coherence(chunks, embedder.embed_documents([c.page_content for c in chunks])))
-    assert chunks[-1].metadata["quality_score"] < chunks[0].metadata["quality_score"]
+@pytest.mark.parametrize("use_model", [False, True], ids=["text-only", "cross-encoder"])
+def test_garbled_text_is_flagged(monkeypatch, use_model):
+    monkeypatch.setattr(cross_encoder, "problem", lambda: None if use_model else "missing")
+    monkeypatch.setattr(cross_encoder, "page_agreement", lambda items: [0.99] * len(items))  # it is part of its page
+    garbled, good = Document(page_content=_garble(LIBRARY), metadata={"page_index": 0}), Document(page_content=LEAVE, metadata={"page_index": 0})
+    kept, flagged, stats = screen_chunks([garbled, good], {0: garbled.page_content + LEAVE})
+    assert kept == [good] and flagged == [garbled] and stats["reasons"] == {"garbled": 1}
+
+
+def test_quality_score_follows_equation_12(monkeypatch):
+    monkeypatch.setattr(cross_encoder, "problem", lambda: None)
+    monkeypatch.setattr(cross_encoder, "page_agreement", lambda items: [0.9, 0.1])
+    chunks = [Document(page_content=LEAVE, metadata={"page_index": 0}), Document(page_content=LIBRARY, metadata={"page_index": 0})]
+    kept, flagged, _ = screen_chunks(chunks, {0: LEAVE})
+    assert kept[0].metadata["quality_score"] == pytest.approx(0.7 * 0.9 + 0.3 * 1.0)
+    assert flagged[0].metadata["quality_score"] == pytest.approx(0.7 * 0.1 + 0.3 * 1.0)
+
+
+@pytest.mark.skipif(not cross_encoder.available(), reason="model files not downloaded")
+def test_real_cross_encoder_tells_pages_apart():
+    page = LEAVE + LIBRARY
+    own, other = cross_encoder.page_agreement([(LIBRARY.strip(), page), (LIBRARY.strip(), LEAVE * 2)])
+    assert own > 0.8 and other < 0.2
+
+
+def test_running_headers_and_footers_are_removed(tmp_path):
+    f = tmp_path / "h.pdf"
+    body = ["Leave rules apply to staff.", "Library hours are long.", "Exams start in May.", "Fees are due in June.", "Hostel gates close."]
+    f.write_bytes(pdf([f"DYP Policy Handbook 2025".ljust(90) + b.ljust(90) + f"Page {i} of 5" for i, b in enumerate(body, 1)]))
+    assert [d.page_content for d in load_document(f)] == body
 
 
 def test_semantic_chunks_break_at_the_topic_change():
@@ -167,6 +190,22 @@ def test_docx_page_break_is_counted_once(tmp_path):
     f = tmp_path / "x.docx"
     f.write_bytes(docx(["one", "two", "three"]))
     assert [(d.metadata["page_label"], d.page_content) for d in load_document(f)] == [("1", "one"), ("2", "two"), ("3", "three")]
+
+
+def test_docx_without_page_breaks_is_divided(tmp_path):
+    f = tmp_path / "long.docx"
+    from docx import Document as Docx
+
+    d = Docx()
+    for i in range(120):
+        d.add_paragraph(f"Rule {i} of the handbook applies to every student and employee.")
+    d.save(f)
+    assert [d.metadata["page_label"] for d in load_document(f)] == ["1", "2", "3"]
+
+
+def test_window_finds_the_chunk_across_line_breaks():
+    page = "\n".join(f"Line {i} about topic {i}." for i in range(200))
+    assert "Line 150 about" in cross_encoder._window("Line 150 about topic 150. Line 151 about topic 151. Line 152", page)
 
 
 def test_safe_name():
