@@ -33,6 +33,7 @@ summarize_tool = StructuredTool.from_function(
         "Generate a concise summary of information retrieved from the "
         "knowledge base."
     ),
+    response_format="content_and_artifact",
 )
 
 generate_questions_tool = StructuredTool.from_function(
@@ -41,7 +42,10 @@ generate_questions_tool = StructuredTool.from_function(
     description=(
         "Generate interview questions based on the indexed knowledge base."
     ),
+    response_format="content_and_artifact",
 )
+
+
 
 def get_tools():
     return [

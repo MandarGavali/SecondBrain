@@ -54,6 +54,11 @@ docs/
 
 # Raw Data (Optional - if large PDFs shouldn't be copied)
 secondbrain/data/raw/
+secondbrain/data/tmp/
+out/
+brag-output/
+.agents/
+.claude/
 
 # Processed Data (Optional)
 secondbrain/data/processed/

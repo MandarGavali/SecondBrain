@@ -15,8 +15,8 @@ def register_upload_tool(mcp: FastMCP) -> None:
     @mcp.tool(
         name="upload_document",
         description=(
-            "Upload a PDF document into the SecondBrain knowledge base. "
-            "The document will be loaded, chunked, embedded, and indexed into Qdrant."
+            "Upload a PDF, DOCX or TXT document into the knowledge base. "
+            "It is checked, chunked, embedded and indexed; the result shows its status."
         ),
     )
     def upload_document_tool(path: str) -> dict:
@@ -24,7 +24,7 @@ def register_upload_tool(mcp: FastMCP) -> None:
         Upload a document into SecondBrain.
 
         Args:
-            path: Absolute path to the PDF file.
+            path: Absolute path of a file inside the allowed folder (MCP_UPLOAD_DIR, default: the home folder).
 
         Returns:
             Dictionary describing the ingestion result.

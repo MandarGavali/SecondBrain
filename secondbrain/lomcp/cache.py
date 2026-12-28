@@ -30,7 +30,8 @@ def get_json(key: str) -> Any | None:
     try:
         raw = client.get(key) if client else _local.get(key)
     except Exception:
-        raw = _local.get(key)
+        raw = None
+    raw = raw or _local.get(key)  # Redis was flushed or is unreachable
     return json.loads(raw) if raw else None
 
 

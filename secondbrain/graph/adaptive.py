@@ -1,3 +1,11 @@
+"""The agent workflow (SRS 3.4.3).
+
+contextualize -> classify (P1) -> recall_memory -> select_tools (P2)
+  level 0 no_search: chat
+  level 1 simple:    retrieve -> grade -> generate -> verify
+  level 2 complex:   agent <-> tools -> collect_evidence -> verify
+verify (P4 stage 2): deliver, or rewrite and retry once, or abstain and escalate to a person.
+"""
 import time
 from functools import lru_cache
 
@@ -7,19 +15,23 @@ from langgraph.graph import END, START, StateGraph
 from secondbrain.agent.agent import create_agent
 from secondbrain.agent.tools import get_tools
 from secondbrain.config import settings
+from secondbrain.core.exceptions import GeminiError
 from secondbrain.core.logger import get_logger
 from secondbrain.graph.checkpointer import get_checkpointer
 from secondbrain.graph.state import AdaptiveState
 from secondbrain.graph.tool_node import tool_node
-from secondbrain.lomcp.predictor import predict_tools
+from secondbrain.lomcp.predictor import get_index, predict_tools
+from secondbrain.lomcp.specs import REQUEST_TOOLS_SCHEMA, schema_tokens, tool_schema
 from secondbrain.memory.memory_manager import get_memory_manager
 from secondbrain.memory.reflection import filter_active
-from secondbrain.rag.evidence import doc_to_evidence, evidence_to_doc
+from secondbrain.rag.evidence import doc_to_evidence, evidence_to_doc, memory_to_evidence, with_citations
 from secondbrain.rag.services.generation_service import generate_grounded_answer
-from secondbrain.rag.services.hallucination_checker_service import check_hallucination
-from secondbrain.rag.services.query_rewriter_service import rewrite_query
+from secondbrain.rag.services.hallucination_checker_service import assess_answer, grade_documents
+from secondbrain.rag.services.query_rewriter_service import make_standalone, needs_context, rewrite_query
 from secondbrain.rag.services.retrieval_service import retrieve_with_scores
-from secondbrain.routing.classifier import COMPLEX, NO_SEARCH, SIMPLE, VALID_LABELS, classify_query
+from secondbrain.routing.classifier import (
+    COMPLEX, NO_SEARCH, VALID_LABELS, classify_query, heuristic_classify,
+)
 from secondbrain.utils.text import message_text
 from secondbrain.verification.confidence import (
     compute_confidence, decide, label_for, strip_verbal_confidence,
@@ -27,18 +39,22 @@ from secondbrain.verification.confidence import (
 
 logger = get_logger("graph.adaptive")
 
-ABSTAIN_MESSAGE = (
-    "I couldn't find enough reliable information in your documents to answer that confidently. "
-    "Try rephrasing the question or uploading the relevant document. "
-    "I've flagged this question for review."
-)
+SEARCH_TOOL = "search_documents"
 NO_INFO_MESSAGE = "I couldn't find relevant information in your documents for this question."
+SEARCH_DOWN_MESSAGE = "Document search is not available right now, so I can't answer this. Please try again shortly."
 FALLBACK_MESSAGE = "I wasn't able to produce an answer. Please try rephrasing your question."
+_FIXED_MESSAGES = (NO_INFO_MESSAGE, SEARCH_DOWN_MESSAGE, FALLBACK_MESSAGE)
+
+
+def abstain_message() -> str:
+    return ("I couldn't find a reliable answer to this in the documents, so I won't guess. "
+            f"The question has been passed to {settings.review_contact} for review. "
+            "You can also rephrase it or upload the document that covers it.")
 
 
 def _metric(state, key: str, t0: float, **extra) -> dict:
     m = dict(state.get("metrics") or {})
-    m[key] = round((time.perf_counter() - t0) * 1000, 1)
+    m[key] = round(m.get(key, 0) + (time.perf_counter() - t0) * 1000, 1)  # a node can run twice (retry)
     m.update(extra)
     return m
 
@@ -49,16 +65,23 @@ def new_turn_input(query: str, user_id: str) -> dict:
         "messages": [("user", query)],
         "user_id": user_id,
         "user_query": query,
+        "standalone_query": query,
         "rewritten_query": None,
         "route": None,
         "route_method": None,
+        "route_probs": None,
         "memory_context": "",
+        "memories": [],
         "selected_tools": [],
+        "use_agent": False,
+        "tool_fallback": False,
         "agent_steps": 0,
         "evidence": [],
         "answer": None,
         "retries": 0,
+        "graded": None,
         "is_grounded": None,
+        "groundedness": None,
         "verification_reason": None,
         "confidence_score": None,
         "confidence_label": None,
@@ -68,89 +91,131 @@ def new_turn_input(query: str, user_id: str) -> dict:
     }
 
 
-# ------------------------------------------------------------------ nodes
-def recall_memory_node(state: AdaptiveState) -> dict:
+def _history(state: AdaptiveState) -> list:
+    """The conversation before the current user message."""
+    msgs = state.get("messages") or []
+    start = max((i for i, m in enumerate(msgs) if isinstance(m, HumanMessage)), default=0)
+    return msgs[:start]
+
+
+def _query(state: AdaptiveState) -> str:
+    return state.get("standalone_query") or state["user_query"]
+
+
+# ------------------------------------------------------------------ understand the question
+def contextualize_node(state: AdaptiveState) -> dict:
+    """Follow-up questions ("and for interns?") are resolved from the session history."""
     t0 = time.perf_counter()
-    uid = state.get("user_id") or "default"
-    context = ""
+    query, history = state["user_query"], _history(state)
+    if heuristic_classify(query)[0] == NO_SEARCH or not needs_context(query, history):
+        return {"standalone_query": query}
     try:
-        mm = get_memory_manager()
-        found = mm.get_long_term(user_id=uid, query=state["user_query"])
-        active = filter_active(found, uid)
-        if active["results"]:
-            context = mm.format_memories(active)
-    except Exception as e:  # memory must never break answering
-        logger.warning(f"recall_memory failed, continuing without memory: {e}")
-    return {"memory_context": context, "metrics": _metric(state, "t_memory_ms", t0)}
+        query = make_standalone(query, history)
+    except Exception as e:
+        logger.warning(f"follow-up could not be resolved, using it as typed: {type(e).__name__}")
+    return {"standalone_query": query, "metrics": _metric(state, "t_contextualize_ms", t0)}
 
 
 def classify_node(state: AdaptiveState) -> dict:
     t0 = time.perf_counter()
     forced = (settings.force_route or "").strip().lower()
+    probs = None
     if forced in VALID_LABELS:
         label, method = forced, "forced"
     elif not settings.enable_router:
         label, method = COMPLEX, "disabled"
     else:
-        result = classify_query(state["user_query"])
-        label, method = result["label"], result["method"]
+        result = classify_query(_query(state))
+        label, method, probs = result["label"], result["method"], result["probs"]
     logger.info(f"route={label} method={method}")
-    return {"route": label, "route_method": method, "metrics": _metric(state, "t_classify_ms", t0)}
+    return {"route": label, "route_method": method, "route_probs": probs,
+            "metrics": _metric(state, "t_classify_ms", t0)}
 
 
-def route_after_classify(state: AdaptiveState) -> str:
-    label = state.get("route")
-    return label if label in VALID_LABELS else COMPLEX
+def after_classify(state: AdaptiveState) -> str:
+    """A greeting needs neither memory nor documents."""
+    return "chat" if state["route"] == NO_SEARCH and state.get("route_method") == "heuristic" else "recall_memory"
+
+
+def recall_memory_node(state: AdaptiveState) -> dict:
+    if not settings.enable_memory:
+        return {}
+    t0 = time.perf_counter()
+    uid = state.get("user_id") or "default"
+    context, memories = "", []
+    try:
+        mm = get_memory_manager()
+        active = filter_active(mm.get_long_term(user_id=uid, query=_query(state)), uid)
+        if active["results"]:
+            context = mm.format_memories(active)
+            memories = [memory_to_evidence(m) for m in active["results"]]
+    except Exception as e:  # memory must never break answering
+        logger.warning(f"recall_memory failed, continuing without memory: {type(e).__name__}")
+    return {"memory_context": context, "memories": memories, "metrics": _metric(state, "t_memory_ms", t0)}
 
 
 def chat_node(state: AdaptiveState) -> dict:
     from secondbrain.agents.chat_agent import run_chat_agent
 
     t0 = time.perf_counter()
-    query = state["user_query"]
-    ctx = state.get("memory_context") or ""
-    prompt = f"{ctx}\n\nUser question: {query}" if ctx else query
-    history = (state.get("messages") or [])[:-1]  # everything before the current user message
-    answer = run_chat_agent(query=prompt, history=history)
+    answer = run_chat_agent(query=state["user_query"], history=_history(state),
+                            memory=state.get("memory_context") or "")
     return {"answer": message_text(answer), "metrics": _metric(state, "t_chat_ms", t0)}
 
 
+# ------------------------------------------------------------------ P2: tools
 def select_tools_node(state: AdaptiveState) -> dict:
-    """LO-MCP: decide which tool schemas the LLM will see."""
+    """LO-MCP: decide which tool schemas are exposed for this question."""
     t0 = time.perf_counter()
     all_names = [t.name for t in get_tools()]
-    extra: dict = {}
-    names = all_names
+    names, use_agent, extra = all_names, state["route"] == COMPLEX, {}
     if settings.enable_lomcp:
         try:
-            info = predict_tools(state["user_query"])
+            info = predict_tools(_query(state))
             names = info["names"] or all_names
-            extra = {"schema_tokens_full": info["tokens_full"],
-                     "schema_tokens_selected": info["tokens_selected"]}
+            selected = info["tokens_selected"]
+            if len(names) < len(all_names):
+                selected += schema_tokens(REQUEST_TOOLS_SCHEMA)
+            extra = {"schema_tokens_full": info["tokens_full"], "schema_tokens_selected": selected}
+            # "List my documents" is an easy question, but searching the text cannot answer it.
+            lead = info["scores"].get(info["best"], 0) - info["scores"].get(SEARCH_TOOL, 0)
+            use_agent = use_agent or (info["best"] != SEARCH_TOOL and lead >= settings.lomcp_margin
+                                      and not settings.force_route)
         except Exception as e:
-            logger.warning(f"LO-MCP prediction failed, exposing all tools: {e}")
-    return {
-        "selected_tools": names,
-        "agent_steps": 0,
-        "metrics": _metric(state, "t_select_tools_ms", t0, tools_selected=names, **extra),
-    }
+            logger.warning(f"LO-MCP prediction failed, exposing all tools: {type(e).__name__}")
+    return {"selected_tools": names, "use_agent": use_agent,
+            "metrics": _metric(state, "t_select_tools_ms", t0, tools_selected=names, **extra)}
+
+
+def after_select_tools(state: AdaptiveState) -> str:
+    return "agent" if state.get("use_agent") else "retrieve"
 
 
 @lru_cache(maxsize=32)
 def _agent_for(names: tuple):
-    by_name = {t.name: t for t in get_tools()}
-    return create_agent(tools=[by_name[n] for n in names if n in by_name])
+    tools = get_tools()
+    if len(names) >= len(tools):
+        return create_agent([tool_schema(t) for t in tools])
+    return create_agent([*get_index().schemas(names), REQUEST_TOOLS_SCHEMA])
 
 
 def agent_node(state: AdaptiveState) -> dict:
     t0 = time.perf_counter()
-    names = tuple(state.get("selected_tools") or [t.name for t in get_tools()])
-    response = _agent_for(names).invoke(
-        {"messages": state["messages"], "memory_context": state.get("memory_context") or ""}
-    )
+    all_names = tuple(t.name for t in get_tools())
+    names = tuple(state.get("selected_tools") or all_names)
+    payload = {"messages": state["messages"], "memory_context": state.get("memory_context") or ""}
+    response = _agent_for(names).invoke(payload)
+
+    fallback = bool(state.get("tool_fallback"))
+    wanted = {tc["name"] for tc in getattr(response, "tool_calls", None) or []}
+    if not fallback and len(names) < len(all_names) and wanted - set(names):
+        logger.info("LO-MCP fallback: the agent asked for a tool that was not exposed; loading the full manifest")
+        names, fallback = all_names, True
+        response = _agent_for(names).invoke(payload)
+
     steps = (state.get("agent_steps") or 0) + 1
-    return {"messages": [response], "agent_steps": steps,
-            "metrics": _metric(state, f"t_agent_{steps}_ms", t0)}
+    return {"messages": [response], "agent_steps": steps, "selected_tools": list(names), "tool_fallback": fallback,
+            "metrics": _metric(state, "t_agent_ms", t0, agent_steps=steps, tool_fallback=fallback)}
 
 
 def agent_decision(state: AdaptiveState) -> str:
@@ -160,54 +225,98 @@ def agent_decision(state: AdaptiveState) -> str:
     return "done"
 
 
+def _merge(*groups: list[dict]) -> list[dict]:
+    out, seen = [], set()
+    for e in (e for g in groups for e in g):
+        key = (e.get("doc_id") or e.get("document"), e.get("page"), e.get("chunk_id"), e["text"][:80])
+        if key not in seen:
+            seen.add(key)
+            out.append(e)
+    return out
+
+
+def _turn_tool_messages(state: AdaptiveState) -> list[ToolMessage]:
+    return [m for m in (state.get("messages") or [])[len(_history(state)):] if isinstance(m, ToolMessage)]
+
+
 def collect_evidence_node(state: AdaptiveState) -> dict:
-    msgs = state.get("messages") or []
-    start = max((i for i, m in enumerate(msgs) if isinstance(m, HumanMessage)), default=0)
-    evidence, seen = [], set()
-    for m in msgs[start:]:
-        artifact = getattr(m, "artifact", None) if isinstance(m, ToolMessage) else None
-        if isinstance(artifact, list):
-            for e in artifact:
-                if isinstance(e, dict) and "text" in e:
-                    key = (e.get("document"), e.get("page"), e.get("chunk_id"), e["text"][:80])
-                    if key not in seen:
-                        seen.add(key)
-                        evidence.append(e)
-    last = msgs[-1] if msgs else None
+    artifacts = [m.artifact for m in _turn_tool_messages(state) if isinstance(getattr(m, "artifact", None), list)]
+    evidence = _merge(*[[e for e in a if isinstance(e, dict) and "text" in e] for a in artifacts])
+    last = state["messages"][-1]
     answer = ""
     if isinstance(last, AIMessage) and not getattr(last, "tool_calls", None):
         answer = strip_verbal_confidence(message_text(last.content).strip())
     return {"evidence": evidence, "answer": answer}
 
 
+def after_collect(state: AdaptiveState) -> str:
+    if not state.get("answer"):  # step limit reached before the agent answered
+        return "generate" if state.get("evidence") else "retrieve"
+    if settings.enable_verify and not _turn_tool_messages(state):
+        return "retrieve"  # answered without looking anything up: do not trust it
+    return "verify"
+
+
+# ------------------------------------------------------------------ retrieve, grade, generate
 def retrieve_node(state: AdaptiveState) -> dict:
     t0 = time.perf_counter()
     retrying = (state.get("retries") or 0) > 0
-    query = state.get("rewritten_query") or state["user_query"]
-    k = settings.retry_k if retrying else settings.simple_k
+    query = state.get("rewritten_query") or _query(state)
+    kept = [e for e in state.get("evidence") or [] if e.get("relevant")]  # good passages of the first try
     try:
-        pairs = retrieve_with_scores(query=query, k=k)
-    except Exception as e:  # no evidence -> generate answers "not found" and verify reports N/A
-        logger.warning(f"retrieval failed, continuing without evidence: {e}")
-        pairs = []
-    evidence = [doc_to_evidence(doc, score) for doc, score in pairs]
-    return {"evidence": evidence, "metrics": _metric(state, "t_retrieve_ms", t0)}
+        pairs = retrieve_with_scores(query=query, k=settings.retry_k if retrying else settings.simple_k)
+    except Exception as e:
+        logger.warning(f"retrieval failed: {type(e).__name__}")
+        return {"evidence": kept, "answer": None if kept else SEARCH_DOWN_MESSAGE,
+                "metrics": _metric(state, "t_retrieve_ms", t0, retrieval_failed=True)}
+    return {"evidence": _merge(kept, [doc_to_evidence(doc, score) for doc, score in pairs]), "answer": None,
+            "metrics": _metric(state, "t_retrieve_ms", t0)}
+
+
+def grade_node(state: AdaptiveState) -> dict:
+    """Grade passages before generating. On the first try GRADE_MODE=combined leaves this to `verify`, which
+    grades and checks groundedness in one model call to stay within the latency budget."""
+    evidence = state.get("evidence") or []
+    if not settings.enable_verify or not evidence:
+        return {}
+    if settings.grade_mode != "separate" and not state.get("retries"):
+        return {}
+    t0 = time.perf_counter()
+    try:
+        relevant = set(grade_documents(_query(state), [evidence_to_doc(e) for e in evidence]))
+    except Exception as e:
+        logger.warning(f"grading failed, using all passages: {type(e).__name__}")
+        return {"graded": None}
+    return {"evidence": [{**e, "relevant": i in relevant} for i, e in enumerate(evidence)], "graded": len(relevant),
+            "metrics": _metric(state, "t_grade_ms", t0)}
+
+
+def after_grade(state: AdaptiveState) -> str:
+    if state.get("answer") == SEARCH_DOWN_MESSAGE:
+        return "finalize"
+    if state.get("graded") == 0 and not state.get("memories"):  # nothing useful: do not generate from it
+        return "rewrite" if (state.get("retries") or 0) < settings.max_retries else "abstain"
+    return "generate"
 
 
 def generate_node(state: AdaptiveState) -> dict:
     t0 = time.perf_counter()
     evidence = state.get("evidence") or []
-    if not evidence:
+    if state.get("graded") is not None:
+        evidence = [e for e in evidence if e.get("relevant")]
+    memory = state.get("memory_context") or ""
+    if not evidence and not memory:
         return {"answer": NO_INFO_MESSAGE, "metrics": _metric(state, "t_generate_ms", t0)}
-    docs = [evidence_to_doc(e) for e in evidence]
-    answer = generate_grounded_answer(query=state["user_query"], documents=docs)
+    answer = generate_grounded_answer(query=_query(state), documents=[evidence_to_doc(e) for e in evidence],
+                                      history=_history(state), memory=memory)
     return {"answer": strip_verbal_confidence(answer), "metrics": _metric(state, "t_generate_ms", t0)}
 
 
+# ------------------------------------------------------------------ P4 stage 2: confidence gate
 def verify_node(state: AdaptiveState) -> dict:
-    """P4 stage 2: measured confidence + groundedness."""
+    """C = w1*s_top + w2*r + w3*g over the retrieved passages and the memories the answer relies on."""
     t0 = time.perf_counter()
-    evidence = state.get("evidence") or []
+    evidence, memories = state.get("evidence") or [], state.get("memories") or []
     answer = state.get("answer") or ""
 
     def out(**kw):
@@ -215,21 +324,27 @@ def verify_node(state: AdaptiveState) -> dict:
 
     if not settings.enable_verify:
         return out(confidence_label=None, confidence_score=None, is_grounded=None)
-    if not evidence or not answer:
+    agent_without_passages = not evidence and bool(_turn_tool_messages(state))  # e.g. only list_documents
+    if answer in _FIXED_MESSAGES or not answer or agent_without_passages or not (evidence or memories):
         return out(confidence_label="N/A", confidence_score=None, is_grounded=None)
 
-    scores = [e["score"] for e in evidence if e.get("score") is not None]
-    grounded, reason = None, None
-    if state.get("route") != SIMPLE or settings.verify_simple_llm:
-        try:
-            grounded, reason = check_hallucination(
-                answer=answer, documents=[evidence_to_doc(e) for e in evidence]
-            )
-        except Exception as e:
-            logger.warning(f"groundedness check failed, continuing without it: {e}")
-    score = compute_confidence(scores, grounded)
-    return out(is_grounded=grounded, verification_reason=reason,
-               confidence_score=score, confidence_label=label_for(score))
+    passages = evidence + memories
+    relevant, g, reason = None, None, None
+    try:
+        ids, g, reason = assess_answer(_query(state), answer, [evidence_to_doc(e) for e in passages])
+        chosen = set(ids)
+        used_memories = [m for i, m in enumerate(memories, start=len(evidence)) if i in chosen]
+        if state.get("graded") is None:
+            evidence = [{**e, "relevant": i in chosen} for i, e in enumerate(evidence)]
+        evidence = evidence + [{**m, "relevant": True} for m in used_memories]
+        relevant = sum(1 for e in evidence if e.get("relevant"))
+        if relevant == 0:
+            g = 0.0  # nothing relevant to be grounded in, whatever the model says about "I could not find it"
+    except Exception as e:
+        logger.warning(f"answer assessment failed, using retrieval scores only: {type(e).__name__}")
+    score = compute_confidence([e["score"] for e in evidence if e.get("score") is not None], g, relevant)
+    return out(evidence=evidence, groundedness=g, is_grounded=None if g is None else g >= 0.5,
+               verification_reason=reason, confidence_score=score, confidence_label=label_for(score))
 
 
 def verify_decision(state: AdaptiveState) -> str:
@@ -239,18 +354,26 @@ def verify_decision(state: AdaptiveState) -> str:
 
 
 def rewrite_node(state: AdaptiveState) -> dict:
-    current = state.get("rewritten_query") or state["user_query"]
-    return {"rewritten_query": rewrite_query(current), "retries": (state.get("retries") or 0) + 1}
+    t0 = time.perf_counter()
+    query = _query(state)
+    try:
+        rewritten = rewrite_query(query)
+    except GeminiError:
+        rewritten = query  # still retry with more passages
+    return {"rewritten_query": rewritten, "retries": (state.get("retries") or 0) + 1, "graded": None,
+            "metrics": _metric(state, "t_rewrite_ms", t0)}
 
 
 def abstain_node(state: AdaptiveState) -> dict:
     logger.info(f"Abstaining: grounded={state.get('is_grounded')} score={state.get('confidence_score')}")
-    return {"answer": ABSTAIN_MESSAGE, "abstained": True, "needs_review": True}
+    return {"answer": abstain_message(), "abstained": True, "needs_review": True, "confidence_label": "Low"}
 
 
 def finalize_node(state: AdaptiveState) -> dict:
     t0 = time.perf_counter()
     answer = (state.get("answer") or "").strip() or FALLBACK_MESSAGE
+    if settings.enable_verify and not state.get("abstained") and answer not in _FIXED_MESSAGES:
+        answer = with_citations(answer, state.get("evidence") or [])
     msgs = state.get("messages") or []
     last = msgs[-1] if msgs else None
     new_msgs: list = []
@@ -266,7 +389,7 @@ def finalize_node(state: AdaptiveState) -> dict:
     else:
         new_msgs.append(AIMessage(content=answer))
 
-    if not settings.enable_aam and not state.get("abstained"):
+    if settings.enable_memory and not settings.enable_aam and not state.get("abstained"):
         try:  # baseline behaviour: synchronous per-turn memory write
             get_memory_manager().extract_and_save_memory(
                 user_id=state.get("user_id") or "default",
@@ -274,7 +397,7 @@ def finalize_node(state: AdaptiveState) -> dict:
                 assistant_message=answer,
             )
         except Exception as e:
-            logger.warning(f"per-turn memory save failed: {e}")
+            logger.warning(f"per-turn memory save failed: {type(e).__name__}")
 
     return {"answer": answer, "messages": new_msgs, "metrics": _metric(state, "t_finalize_ms", t0)}
 
@@ -282,32 +405,27 @@ def finalize_node(state: AdaptiveState) -> dict:
 # ------------------------------------------------------------------ graph
 def create_adaptive_graph(checkpointer=None):
     b = StateGraph(AdaptiveState)
-    b.add_node("recall_memory", recall_memory_node)
-    b.add_node("classify", classify_node)
-    b.add_node("chat", chat_node)
-    b.add_node("select_tools", select_tools_node)
-    b.add_node("agent", agent_node)
-    b.add_node("tools", tool_node)
-    b.add_node("collect_evidence", collect_evidence_node)
-    b.add_node("retrieve", retrieve_node)
-    b.add_node("generate", generate_node)
-    b.add_node("verify", verify_node)
-    b.add_node("rewrite", rewrite_node)
-    b.add_node("abstain", abstain_node)
-    b.add_node("finalize", finalize_node)
+    for name, node in {
+        "contextualize": contextualize_node, "classify": classify_node, "recall_memory": recall_memory_node,
+        "chat": chat_node, "select_tools": select_tools_node, "agent": agent_node, "tools": tool_node,
+        "collect_evidence": collect_evidence_node, "retrieve": retrieve_node, "grade": grade_node,
+        "generate": generate_node, "verify": verify_node, "rewrite": rewrite_node, "abstain": abstain_node,
+        "finalize": finalize_node,
+    }.items():
+        b.add_node(name, node)
 
-    b.add_edge(START, "recall_memory")
-    b.add_edge("recall_memory", "classify")
-    b.add_conditional_edges(
-        "classify", route_after_classify,
-        {NO_SEARCH: "chat", SIMPLE: "retrieve", COMPLEX: "select_tools"},
-    )
+    b.add_edge(START, "contextualize")
+    b.add_edge("contextualize", "classify")
+    b.add_conditional_edges("classify", after_classify, ["chat", "recall_memory"])
+    b.add_conditional_edges("recall_memory", lambda s: "chat" if s["route"] == NO_SEARCH else "select_tools",
+                            ["chat", "select_tools"])
     b.add_edge("chat", "finalize")
-    b.add_edge("select_tools", "agent")
+    b.add_conditional_edges("select_tools", after_select_tools, ["agent", "retrieve"])
     b.add_conditional_edges("agent", agent_decision, {"tools": "tools", "done": "collect_evidence"})
     b.add_edge("tools", "agent")
-    b.add_edge("collect_evidence", "verify")
-    b.add_edge("retrieve", "generate")
+    b.add_conditional_edges("collect_evidence", after_collect, ["generate", "retrieve", "verify"])
+    b.add_edge("retrieve", "grade")
+    b.add_conditional_edges("grade", after_grade, ["generate", "rewrite", "abstain", "finalize"])
     b.add_edge("generate", "verify")
     b.add_conditional_edges(
         "verify", verify_decision, {"deliver": "finalize", "retry": "rewrite", "abstain": "abstain"}

@@ -19,16 +19,23 @@ class AdaptiveState(TypedDict, total=False):
     messages: Annotated[list, add_messages]
     user_id: str
     user_query: str
+    standalone_query: Optional[str]  # user_query with follow-up references resolved from the history
     rewritten_query: Optional[str]
     route: Optional[str]            # no_search | simple | complex
     route_method: Optional[str]     # heuristic | llm | fallback | forced | disabled
     memory_context: str
+    route_probs: Optional[list]     # P(no_search), P(simple), P(complex)
+    memories: list                  # recalled active memories, same shape as evidence
     selected_tools: list            # LO-MCP output (tool names)
+    use_agent: bool                 # simple question whose best tool is not document search
+    tool_fallback: bool             # full manifest was loaded because the prediction missed a tool
     agent_steps: int
-    evidence: list                  # [{text,page,document,source,chunk_id,score}]
+    evidence: list                  # [{text,page,document,doc_id,source,chunk_id,score,relevant}]
     answer: Optional[str]
     retries: int
+    graded: Optional[int]           # passages graded relevant before generation; None = not graded yet
     is_grounded: Optional[bool]
+    groundedness: Optional[float]
     verification_reason: Optional[str]
     confidence_score: Optional[float]
     confidence_label: Optional[str]

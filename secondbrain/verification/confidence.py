@@ -1,3 +1,4 @@
+"""Verification stage 2: the runtime confidence gate."""
 import re
 
 from secondbrain.config import settings
@@ -20,53 +21,47 @@ def relevance_ratio(scores: list[float], min_score: float | None = None) -> floa
 
 def compute_confidence(
     scores: list[float],
-    grounded: bool | None,
+    groundedness: float | bool | None,
+    relevant: int | None = None,
     w_ret: float | None = None,
     w_rel: float | None = None,
     w_grd: float | None = None,
 ) -> float:
-    """C = w1*s_top + w2*r + w3*g.  If g is None (check skipped) the weights are renormalised."""
+    """C = w1*s_top + w2*r + w3*g.
+
+    scores: similarities of the retrieved chunks. relevant: how many of them were graded relevant
+    (None = no grading available, r then falls back to the similarity cut-off). groundedness: g in [0, 1];
+    None = check unavailable, the other weights are renormalised.
+    """
     w_ret = settings.w_retrieval if w_ret is None else w_ret
     w_rel = settings.w_relevance if w_rel is None else w_rel
     w_grd = settings.w_grounded if w_grd is None else w_grd
 
-    parts = [(w_ret, retrieval_strength(scores)), (w_rel, relevance_ratio(scores))]
-    if grounded is not None:
-        parts.append((w_grd, 1.0 if grounded else 0.0))
+    r = relevance_ratio(scores) if relevant is None else (relevant / len(scores) if scores else 0.0)
+    parts = [(w_ret, retrieval_strength(scores)), (w_rel, r)]
+    if groundedness is not None:
+        parts.append((w_grd, float(groundedness)))
     total = sum(w for w, _ in parts)
     if total <= 0:
         return 0.0
     return round(sum(w * v for w, v in parts) / total, 4)
 
 
-def label_for(score: float, high: float | None = None, medium: float | None = None) -> str:
-    high = settings.conf_high if high is None else high
-    medium = settings.conf_medium if medium is None else medium
-    if score >= high:
+def label_for(score: float) -> str:
+    """High / Medium are delivered answers, Low is below theta_2."""
+    if score >= settings.conf_high:
         return "High"
-    if score >= medium:
-        return "Medium"
-    return "Low"
+    return "Medium" if score >= settings.conf_accept else "Low"
 
 
-def decide(
-    grounded: bool | None,
-    score: float,
-    retries: int,
-    max_retries: int | None = None,
-    abstain_below: float | None = None,
-) -> str:
-    """Return 'deliver' | 'retry' | 'abstain'."""
-    max_retries = settings.max_retries if max_retries is None else max_retries
-    abstain_below = settings.conf_abstain if abstain_below is None else abstain_below
-    failing = (grounded is False) or (score < abstain_below)
-    if not failing:
+def decide(grounded: bool | None, score: float, retries: int) -> str:
+    """'deliver' if C >= theta_2 and the answer is not ungrounded; otherwise retry once, then 'abstain'."""
+    if grounded is not False and score >= settings.conf_accept:
         return "deliver"
-    return "retry" if retries < max_retries else "abstain"
+    return "retry" if retries < settings.max_retries else "abstain"
 
 
-# The generation prompt asks the LLM for a verbal "Confidence: High/Medium/Low" line.
-# We replace it with the measured confidence, so strip the verbal one from the answer text.
+# Models sometimes add their own "Confidence: High" line; the measured confidence replaces it.
 _VERBAL = re.compile(r"\s*\**Confidence\**\s*:?\s*\**\s*(High|Medium|Low)\b[^\n]*\s*$", re.IGNORECASE)
 
 

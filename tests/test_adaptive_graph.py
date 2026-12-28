@@ -1,100 +1,289 @@
+"""The SRS workflow, with fake models. Test names carry the SRS test-case ids (Tables 18 and 20)."""
 import pytest
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage
 from langgraph.checkpoint.memory import MemorySaver
 
+from secondbrain.agent import service
+from secondbrain.core.exceptions import ValidationError
 from secondbrain.graph import adaptive
+from secondbrain.lomcp import predictor
+
+PASSAGE = Document(page_content="Leave is 20 days per year.",
+                   metadata={"page_label": "3", "document_name": "hr.pdf", "doc_id": "d1", "chunk_id": "chunk_0"})
 
 
 class FakeMM:
+    memories = []
+
     def get_long_term(self, user_id, query, limit=5):
-        return {"results": []}
+        return {"results": self.memories}
 
     def format_memories(self, m):
-        return ""
-
-    def extract_and_save_memory(self, **kw):
-        pass
+        return "\n".join(x["memory"] for x in m["results"])
 
 
 @pytest.fixture
-def graph(monkeypatch):
-    monkeypatch.setattr(adaptive, "get_memory_manager", lambda: FakeMM())
-    monkeypatch.setattr(adaptive, "filter_active", lambda found, uid: {"results": []})
-    monkeypatch.setattr(
-        adaptive, "retrieve_with_scores",
-        lambda query, k: [(Document(page_content="Leave is 20 days per year.",
-                                    metadata={"page_label": "3", "source": "hr.pdf"}), 0.82)],
-    )
-    monkeypatch.setattr(adaptive, "generate_grounded_answer", lambda query, documents: "20 days.\n\nConfidence:\nHigh")
-    monkeypatch.setattr(adaptive, "check_hallucination", lambda answer, documents: (True, "ok"))
-    monkeypatch.setattr(adaptive, "rewrite_query", lambda q: q + " (rewritten)")
-    for k in ("ENABLE_VERIFY", "FORCE_ROUTE", "ENABLE_LOMCP", "ENABLE_AAM", "ROUTER_MODE"):
-        monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("ROUTER_MODE", "heuristic")
-    return adaptive.create_adaptive_graph(checkpointer=MemorySaver())
+def calls(monkeypatch, embedder):
+    """Graph with fakes; `calls` records what was used. Overwrite entries in `fake` to change a reply."""
+    log = {"retrieve": [], "generate": [], "agent": [], "chat": 0, "rewrite": 0}
+    fake = {"relevant": [0], "g": 1.0, "answer": "20 days [hr.pdf, p. 3].", "pairs": [(PASSAGE, 0.82)]}
+    log["fake"] = fake
 
+    def retrieve(query, k):
+        log["retrieve"].append((query, k))
+        return fake["pairs"]
 
-def run(graph, query, thread="t1"):
-    return graph.invoke(adaptive.new_turn_input(query, "u1"), config={"configurable": {"thread_id": thread}})
+    def generate(query, documents, history=None, memory=""):
+        log["generate"].append({"query": query, "docs": documents, "history": history, "memory": memory})
+        return fake["answer"]
 
+    def rewrite(q):
+        log["rewrite"] += 1
+        return q + " (rewritten)"
 
-def test_simple_route_delivers_with_confidence(graph):
-    r = run(graph, "What is the annual leave policy?")
-    assert r["route"] == "simple"
-    assert r["answer"] == "20 days."              # verbal confidence stripped
-    assert r["confidence_label"] in {"High", "Medium"}
-    assert not r["abstained"]
+    def chat(query, history=None, memory=""):
+        log["chat"] += 1
+        return "Hello!"
 
-
-def test_naive_baseline_flags(graph, monkeypatch):
-    monkeypatch.setenv("FORCE_ROUTE", "simple")
-    monkeypatch.setenv("ENABLE_VERIFY", "0")
-    r = run(graph, "Compare leave policy 2024 and 2025")
-    assert r["route"] == "simple" and r["confidence_label"] is None
-
-
-def test_no_search_route(graph, monkeypatch):
     import secondbrain.agents.chat_agent as chat_agent
-    monkeypatch.setattr(chat_agent, "run_chat_agent", lambda query, history=None: "Hello!")
-    r = run(graph, "hi")
-    assert r["route"] == "no_search" and r["answer"] == "Hello!"
+    mm = FakeMM()
+    mm.memories = []
+    log["mm"] = mm
+    monkeypatch.setattr(chat_agent, "run_chat_agent", chat)
+    monkeypatch.setattr(adaptive, "get_memory_manager", lambda: mm)
+    monkeypatch.setattr(adaptive, "filter_active", lambda found, uid: found)
+    monkeypatch.setattr(adaptive, "retrieve_with_scores", retrieve)
+    monkeypatch.setattr(adaptive, "generate_grounded_answer", generate)
+    monkeypatch.setattr(adaptive, "assess_answer", lambda q, a, docs: (fake["relevant"], fake["g"], "ok"))
+    monkeypatch.setattr(adaptive, "grade_documents", lambda q, docs: fake["relevant"])
+    monkeypatch.setattr(adaptive, "rewrite_query", rewrite)
+    monkeypatch.setattr(predictor, "_index", predictor.ToolIndex(adaptive.get_tools(), embedder=embedder))
+    log["real_predict"] = adaptive.predict_tools
+    monkeypatch.setattr(adaptive, "predict_tools", lambda q: {
+        "names": ["search_documents", "summarize_documents"], "best": "search_documents",
+        "scores": {"search_documents": 0.7}, "tokens_full": 400, "tokens_selected": 200})
+    monkeypatch.setenv("ROUTER_MODE", "heuristic")
+    adaptive._agent_for.cache_clear()
+    monkeypatch.setattr(service, "_adaptive_graph", adaptive.create_adaptive_graph(checkpointer=MemorySaver()))
+    return log
 
 
-def test_ungrounded_answer_retries_once_then_abstains(graph, monkeypatch):
-    monkeypatch.setattr(adaptive, "check_hallucination", lambda answer, documents: (False, "unsupported"))
-    monkeypatch.setenv("VERIFY_SIMPLE_LLM", "1")
-    r = run(graph, "What is the annual leave policy?")
-    assert r["retries"] == 1
-    assert r["abstained"] is True and r["needs_review"] is True
-    assert r["answer"] == adaptive.ABSTAIN_MESSAGE
+def ask(query, thread="t1"):
+    return service.run_turn(query, thread, "u1")
 
 
-def test_retrieval_failure_does_not_raise(graph, monkeypatch):
+def test_tc03_greeting_uses_no_search_and_no_memory(calls):
+    r = ask("Hi, how are you?")
+    assert r["route"] == "no_search" and r["answer"] == "Hello!" and r["confidence"] == "N/A"
+    assert calls["retrieve"] == [] and calls["chat"] == 1 and "t_memory_ms" not in r["metrics"]
+
+
+def test_tc04_tc06_simple_question_one_search_with_citation(calls):
+    r = ask("What is the annual leave policy?")
+    assert r["route"] == "simple" and len(calls["retrieve"]) == 1 and len(calls["generate"]) == 1
+    assert r["answer"] == "20 days [hr.pdf, p. 3]."
+    assert [(s["document"], s["page"], s["doc_id"]) for s in r["sources"]] == [("hr.pdf", "3", "d1")]
+    assert r["confidence_score"] == pytest.approx(0.4 * 0.82 + 0.3 * 1 + 0.3 * 1) and r["confidence"] == "High"
+
+
+def test_missing_citation_is_added(calls):
+    calls["fake"]["answer"] = "20 days."
+    assert ask("What is the annual leave policy?")["answer"] == "20 days.\n\nSources: [hr.pdf, p. 3]"
+
+
+def test_tc07_t8_unanswerable_retries_once_then_escalates(calls, db):
+    calls["fake"].update(relevant=[], g=0.0, answer="I could not find it.")
+    r = ask("What is the CEO's phone number?")
+    assert r["abstained"] and r["needs_review"] and r["sources"] == [] and r["confidence"] == "Low"
+    assert "won't guess" in r["answer"] and "administrator" in r["answer"]
+    assert calls["rewrite"] == 1 and [k for _, k in calls["retrieve"]] == [4, 6]
+    assert len(calls["generate"]) == 1  # the retry found nothing relevant, so nothing was generated from it
+    row = db.escalations.rows[0]
+    assert row["escalation_id"] == r["escalation_id"] and row["query"] == "What is the CEO's phone number?"
+
+
+def test_ungrounded_answer_is_never_delivered(calls):
+    calls["fake"].update(g=0.0, pairs=[(PASSAGE, 0.99)])  # C = 0.696 >= theta_2, but the claims are unsupported
+    assert ask("What is the annual leave policy?")["abstained"]
+
+
+def test_not_found_reply_is_escalated_even_if_rated_grounded(calls):
+    calls["fake"].update(relevant=[], g=1.0, answer="I could not find it.", pairs=[(PASSAGE, 0.95)])
+    r = ask("What is the maternity leave policy?")
+    assert r["abstained"] and r["confidence_score"] == pytest.approx(0.4 * 0.95)
+
+
+def test_retry_can_recover(calls, monkeypatch):
+    replies = iter([([], 0.0, "no"), ([0], 1.0, "ok")])
+    monkeypatch.setattr(adaptive, "assess_answer", lambda q, a, docs: next(replies))
+    r = ask("What is the annual leave policy?")
+    assert not r["abstained"] and r["metrics"]["retries"] == 1 and r["confidence"] == "High"
+
+
+def test_follow_up_uses_the_session_history(calls, monkeypatch):
+    monkeypatch.setattr(adaptive, "make_standalone", lambda q, h: "What is the leave policy for interns?")
+    ask("What is the annual leave policy?")
+    ask("And for interns?")
+    assert calls["retrieve"][-1][0] == "What is the leave policy for interns?"
+    assert [m.content for m in calls["generate"][-1]["history"]] == [
+        "What is the annual leave policy?", "20 days [hr.pdf, p. 3]."]
+
+
+def test_answer_from_long_term_memory(calls):
+    calls["mm"].memories = [{"id": "m1", "memory": "User works from home 3 days a week", "score": 0.8}]
+    calls["fake"].update(relevant=[1], answer="3 days [memory].")
+    r = ask("How many days do I work from home?")
+    assert not r["abstained"] and r["answer"] == "3 days [memory]."
+    assert r["sources"][0]["document"] == "memory" and "3 days" in r["sources"][0]["snippet"]
+
+
+def test_t13_search_outage_is_not_reported_as_missing_information(calls, monkeypatch):
     def boom(query, k):
         raise RuntimeError("Network is unreachable")
 
     monkeypatch.setattr(adaptive, "retrieve_with_scores", boom)
-    r = run(graph, "What is the annual leave policy?")
-    assert r["route"] == "simple"
-    assert r["answer"] == adaptive.NO_INFO_MESSAGE
-    assert r["confidence_label"] == "N/A"
+    r = ask("What is the annual leave policy?")
+    assert r["answer"] == adaptive.SEARCH_DOWN_MESSAGE and r["confidence"] == "N/A" and not r["abstained"]
 
 
-def test_complex_route_uses_only_selected_tools(graph, monkeypatch):
-    monkeypatch.setenv("ENABLE_LOMCP", "0")
-    seen = {}
+def test_assessment_outage_falls_back_to_retrieval_scores(calls, monkeypatch):
+    def boom(*a):
+        raise RuntimeError("quota")
 
-    class FakeAgent:
-        def invoke(self, payload):
-            return AIMessage(content="Agent answer", id="ai-1")
+    monkeypatch.setattr(adaptive, "assess_answer", boom)
+    r = ask("What is the annual leave policy?")
+    assert r["grounded"] is None and r["confidence_score"] == pytest.approx((0.4 * 0.82 + 0.3) / 0.7, abs=1e-3)
 
-    def fake_agent_for(names):
-        seen["names"] = names
-        return FakeAgent()
 
-    monkeypatch.setattr(adaptive, "_agent_for", fake_agent_for)
-    r = run(graph, "Compare the leave policy across all documents")
-    assert r["route"] == "complex" and r["answer"] == "Agent answer"
-    assert len(seen["names"]) == 4          # LO-MCP disabled -> all tools
-    assert r["confidence_label"] == "N/A"   # no document evidence on this path
+# --- complex route -----------------------------------------------------------------------------
+class ScriptedAgent:
+    """Replays messages; records the tool names it was given."""
+
+    def __init__(self, calls, monkeypatch, *script):
+        self.script = list(script)
+        real = adaptive.create_agent
+
+        def create(schemas):
+            names = [s["function"]["name"] for s in schemas]
+            agent = real(schemas)
+            agent.invoke = lambda payload: calls["agent"].append(names) or self.script.pop(0)
+            return agent
+
+        monkeypatch.setattr(adaptive, "create_agent", create)
+
+
+def tool_call(name, **args):
+    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": f"call-{name}-{len(args)}"}])
+
+
+@pytest.fixture
+def search(monkeypatch):
+    from secondbrain.tools import search as module
+
+    second = Document(page_content="Leave was 18 days in 2024.",
+                      metadata={"page_label": "7", "document_name": "hr_2024.pdf", "doc_id": "d2", "chunk_id": "chunk_4"})
+    monkeypatch.setattr(module, "retrieve_with_scores", lambda query, k: [(PASSAGE, 0.8), (second, 0.75)])
+
+
+def test_tc05_comparison_uses_the_agent_loop(calls, monkeypatch, search):
+    calls["fake"].update(relevant=[0, 1])
+    ScriptedAgent(calls, monkeypatch, tool_call("search_documents", query="leave 2024"),
+                  tool_call("search_documents", query="leave 2025", k=3),
+                  AIMessage(content="18 days [hr_2024.pdf, p. 7], now 20 [hr.pdf, p. 3].", id="a1"))
+    r = ask("Compare the leave policy of 2024 and 2025")
+    assert r["route"] == "complex" and r["metrics"]["agent_steps"] == 3 and r["confidence"] == "High"
+    assert {s["document"] for s in r["sources"]} == {"hr.pdf", "hr_2024.pdf"}
+
+
+def test_tc08_only_predicted_schemas_are_exposed(calls, monkeypatch, search):
+    monkeypatch.setattr(adaptive, "predict_tools", calls["real_predict"])
+    monkeypatch.setenv("LOMCP_MIN_SIM", "0.05")  # word-count vectors score lower than Gemini's
+    ScriptedAgent(calls, monkeypatch, tool_call("generate_questions", query="leave"), AIMessage(content="Q1.", id="a1"))
+    monkeypatch.setattr("secondbrain.tools.questions.ask_llm", lambda p: "Q1. How many days?")
+    r = ask("Generate interview questions on the indexed knowledge base")
+    exposed = calls["agent"][0]
+    assert "generate_questions" in exposed and "search_documents" in exposed and "request_tools" in exposed
+    assert "summarize_documents" not in exposed or "list_documents" not in exposed
+    assert r["metrics"]["tools_selected"] == [n for n in exposed if n != "request_tools"]
+
+
+def test_easy_question_for_another_tool_goes_to_the_agent(calls, monkeypatch, db):
+    db.documents.insert_one({"doc_id": "d1", "name": "hr.pdf", "status": "Indexed", "upload_time": "2026"})
+    monkeypatch.setattr(adaptive, "predict_tools", lambda q: {
+        "names": ["list_documents", "search_documents"], "best": "list_documents",
+        "scores": {"search_documents": 0.6, "list_documents": 0.8}, "tokens_full": 400, "tokens_selected": 200})
+    ScriptedAgent(calls, monkeypatch, tool_call("list_documents"), AIMessage(content="hr.pdf", id="a1"))
+    r = ask("Which documents have I uploaded?")
+    assert r["route"] == "simple" and r["answer"] == "hr.pdf" and calls["retrieve"] == []
+
+
+def test_missing_tool_loads_the_full_manifest_once(calls, monkeypatch, db):
+    db.documents.insert_one({"doc_id": "d1", "name": "hr.pdf", "status": "Indexed", "upload_time": "2026"})
+    monkeypatch.setattr(adaptive, "predict_tools", lambda q: {
+        "names": ["search_documents"], "best": "search_documents", "scores": {"search_documents": 0.9},
+        "tokens_full": 400, "tokens_selected": 100})
+    ScriptedAgent(calls, monkeypatch, tool_call("request_tools", need="list files"), tool_call("list_documents"),
+                  AIMessage(content="You have hr.pdf.", id="a1"))
+    r = ask("Compare which files I have across all documents")
+    assert calls["agent"][0] == ["search_documents", "request_tools"]
+    assert len(calls["agent"][1]) == 4 and "request_tools" not in calls["agent"][1]
+    assert r["metrics"]["tool_fallback"] is True and r["answer"] == "You have hr.pdf." and r["confidence"] == "N/A"
+
+
+def test_agent_answer_without_any_lookup_is_not_trusted(calls, monkeypatch):
+    ScriptedAgent(calls, monkeypatch, AIMessage(content="From my own knowledge: 30 days", id="a1"))
+    r = ask("Compare the leave policy across all documents")
+    assert len(calls["retrieve"]) == 1 and r["answer"] == "20 days [hr.pdf, p. 3]."
+
+
+def test_step_limit_still_answers_from_the_evidence(calls, monkeypatch, search):
+    monkeypatch.setenv("MAX_AGENT_STEPS", "2")
+    calls["fake"].update(relevant=[0, 1])
+    ScriptedAgent(calls, monkeypatch, tool_call("search_documents", query="a"), tool_call("search_documents", query="b", k=2))
+    r = ask("Compare the leave policy across all documents")
+    assert r["answer"].startswith("20 days") and not r["abstained"]
+
+
+# --- baselines, limits, records ------------------------------------------------------------------
+def test_naive_baseline_is_one_search_and_one_generation(calls, monkeypatch):
+    for k in ("ENABLE_VERIFY", "ENABLE_LOMCP", "ENABLE_AAM", "ENABLE_MEMORY"):
+        monkeypatch.setenv(k, "0")
+    monkeypatch.setenv("FORCE_ROUTE", "simple")
+    r = ask("Compare leave policy 2024 and 2025")
+    assert r["route"] == "simple" and r["confidence"] == "Unverified"
+    assert len(calls["retrieve"]) == 1 and len(calls["generate"]) == 1
+
+
+def test_separate_grading_generates_from_relevant_passages_only(calls, monkeypatch):
+    other = Document(page_content="Parking rules.", metadata={"page_label": "9", "document_name": "x.pdf", "chunk_id": "c"})
+    monkeypatch.setenv("GRADE_MODE", "separate")
+    calls["fake"]["pairs"] = [(PASSAGE, 0.8), (other, 0.7)]
+    r = ask("What is the annual leave policy?")
+    assert calls["generate"][0]["docs"][0].metadata["document_name"] == "hr.pdf" and len(calls["generate"][0]["docs"]) == 1
+    assert r["confidence_score"] == pytest.approx(0.4 * 0.8 + 0.3 * 0.5 + 0.3)
+
+
+@pytest.mark.parametrize("query", ["", "   ", "x" * 1001])
+def test_query_limits(calls, query):
+    with pytest.raises(ValidationError):
+        ask(query)
+
+
+def test_session_and_query_log_are_stored(calls, db):
+    ask("What is the annual leave policy?", thread="s9")
+    ask("hello", thread="s9")
+    s = db.sessions.rows[0]
+    assert s["session_id"] == "s9" and s["user_id"] == "u1" and [m["role"] for m in s["messages"]] == ["user", "assistant"] * 2
+    log = db.query_logs.rows[0]
+    assert log["label"] == "simple" and log["session_id"] == "s9" and log["latency_ms"] >= 0
+    assert log["tokens"] == 0 and log["confidence"] > 0.6 and "search_documents" in log["tools_used"]
+
+
+def test_one_question_is_embedded_once(calls, embedder):
+    from secondbrain.rag.embeddings.gemini_embeddings import GeminiEmbeddings
+
+    model = GeminiEmbeddings(embedder)
+    for _ in range(3):
+        model.embed_query("same question")
+    assert embedder.query_calls == 1

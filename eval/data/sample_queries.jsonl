@@ -1,0 +1,10 @@
+{"id": "s01", "query": "Hi, how are you?", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "s02", "query": "What are the library timings on Saturdays?", "label": "simple", "answerable": true, "gold": "4 pm"}
+{"id": "s03", "query": "How many books can a faculty member borrow?", "label": "simple", "answerable": true, "gold": "ten|10"}
+{"id": "s04", "query": "How long is a temporary VPN password valid?", "label": "simple", "answerable": true, "gold": "four hours|4 hours"}
+{"id": "s05", "query": "Compare the work from home rules of 2024 and 2025", "label": "complex", "answerable": true, "gold": "manager"}
+{"id": "s06", "query": "Compare how quickly travel claims were paid in 2024 and are paid in 2025", "label": "complex", "answerable": true, "gold": "fifteen|15"}
+{"id": "s07", "query": "What is the fine for smoking on campus?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "s08", "query": "Who is the head librarian?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "s09", "query": "What is the maternity leave policy?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "s10", "query": "What must I do if I lose a library book?", "label": "simple", "answerable": true, "gold": "twice"}

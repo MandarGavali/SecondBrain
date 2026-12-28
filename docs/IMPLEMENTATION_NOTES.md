@@ -1,5 +1,8 @@
 # Implementation Notes — Research Extensions (P1–P4)
 
+> **History.** These notes describe the first version (October 2026). The code was aligned with the final SRS on
+> 28 December 2026; see [`SRS_TRACEABILITY.md`](SRS_TRACEABILITY.md) for the current state, thresholds and open points.
+
 Companion to `SecondBrain_Implementation_Spec.md`. Per spec rule 0.4, this file records every
 VERIFY result, every deviation from the spec, and the calibrated thresholds.
 

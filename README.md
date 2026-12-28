@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🧠 SecondBrain AI
+# 🧠 Agentic Knowledge Navigator
 
-### Production-Ready AI Personal Knowledge Assistant
+### Intelligent Document Management with Hybrid Memory (codebase: SecondBrain)
 
 *An intelligent knowledge management system powered by Agentic RAG, LangGraph, Long-Term Memory, and the Model Context Protocol (MCP).*
 
@@ -31,7 +31,8 @@ The project follows a modular architecture with asynchronous document ingestion,
 ## ✨ Key Highlights
 
 - 🧠 Agentic RAG powered by **LangGraph**
-- 📄 Upload and chat with PDF documents
+- 📄 Upload PDF, DOCX and TXT files and get answers that cite the document and page
+- 🙋 Weak answers are not guessed: the question is passed to a person for review
 - 🔍 Semantic vector search using **Qdrant**
 - 🧠 Persistent long-term memory with **Mem0**
 - 💬 Conversation state managed using **MongoDB Checkpointer**
@@ -40,7 +41,7 @@ The project follows a modular architecture with asynchronous document ingestion,
 - 🔌 Model Context Protocol (MCP) Server
 - 🐳 Fully Dockerized architecture
 - 📜 Structured logging and centralized error handling
-- 🧪 Smoke-tested production workflow
+- 🧪 Offline test suite that covers the SRS test cases, plus live smoke tests
 
 ---
 # 📖 Project Overview
@@ -79,9 +80,11 @@ Rather than being a simple chatbot, SecondBrain demonstrates how modern AI syste
 
 ## 📄 Document Processing
 
-- PDF document ingestion
+- PDF, DOCX and TXT ingestion (up to 20 MB / 300 pages; type, size, corruption and empty-text checks)
+- Tracked states: Uploaded → Extracting → Chunked → Quality-checked → Embedded → Indexed (or Rejected / Deprecated)
+- A new version of a file replaces the old one in search
 - Automatic text extraction and cleaning
-- Intelligent document chunking
+- Semantic chunking at topic changes, with contextual overlap
 - Embedding generation
 - Vector indexing for semantic search
 
@@ -109,7 +112,7 @@ Rather than being a simple chatbot, SecondBrain demonstrates how modern AI syste
 
 ## 🧪 Quality & Reliability
 
-- Smoke tests
+- Offline unit, workflow and API tests (`pytest`), live smoke tests
 - Dockerized development environment
 - Persistent MongoDB storage
 - Persistent Qdrant storage
@@ -149,57 +152,30 @@ The following diagram illustrates the complete execution flow inside SecondBrain
 ## Request Flow
 
 ```text
-User
+Question (Streamlit / web page / REST / MCP)
    │
-   ▼
-FastAPI
-   │
-   ▼
-LangGraph Workflow
-   │
-   ├── Route Request
-   ├── Retrieve Documents
-   ├── Retrieve Memory
-   ├── Grade Documents
-   ├── Rewrite Query (if needed)
-   ├── Generate Response
-   └── Store Conversation Memory
-   │
-   ▼
-Gemini LLM
-   │
-   ▼
-Response
+   ├─ resolve a follow-up question from the session history
+   ├─ P1 router: no search | simple | complex
+   ├─ recall active long-term memories
+   ├─ P2 LO-MCP: expose only the predicted tools
+   ├─ retrieve (once, or in the agent loop), grade, generate with citations
+   ├─ P4 confidence gate: deliver | rewrite and retry once | pass to a person
+   └─ save session and query log
 ```
 
 ## Document Upload Flow
 
 ```text
-PDF Upload
-     │
-     ▼
-FastAPI
-     │
-     ▼
-Redis Queue
-     │
-     ▼
-RQ Worker
-     │
-     ▼
-PDF Loader
-     │
-     ▼
-Text Cleaning
-     │
-     ▼
-Chunking
-     │
-     ▼
-Gemini Embeddings
-     │
-     ▼
-Qdrant Vector Store
+PDF / DOCX / TXT upload
+   │  validate type, size, pages, corruption
+   ▼
+Redis queue ──► RQ worker (or directly, if no worker is running)
+   │
+   ├─ extract text page by page
+   ├─ semantic chunking with overlap
+   ├─ P4 quality filter: index | flag for review | reject
+   ├─ Gemini embeddings (768 dimensions)
+   └─ Qdrant `documents`, then the uploaded file is deleted
 ```
 
 This architecture separates document ingestion from user interaction, enabling scalable background processing while keeping the API responsive.
@@ -218,12 +194,13 @@ This architecture separates document ingestion from user interaction, enabling s
 | **Memory** | Mem0, MongoDB Checkpointer |
 | **Database** | MongoDB |
 | **Background Processing** | Redis, RQ Worker |
-| **Document Processing** | PyPDF |
+| **Document Processing** | pypdf, python-docx |
+| **User Interface** | Streamlit, plus a plain web page |
 | **API Documentation** | Swagger / OpenAPI |
 | **Protocol** | Model Context Protocol (MCP) |
 | **Containerization** | Docker, Docker Compose |
 | **Configuration** | Python Dotenv |
-| **Testing** | Smoke Tests |
+| **Testing** | Pytest, live smoke tests |
 | **Version Control** | Git, GitHub |
 ---
 
@@ -245,10 +222,18 @@ SecondBrain/
 │   ├── queues/             # Redis queue & worker
 │   ├── rag/                # RAG pipeline
 │   ├── tools/              # AI tools
+│   ├── documents/          # Document registry, review queue
+│   ├── lomcp/              # P2: tool prediction and schema cache
+│   ├── routing/            # P1: query-complexity router
+│   ├── storage/            # MongoDB: sessions, query log
+│   ├── verification/       # P4: confidence gate
+│   ├── web/                # Plain web page served at /
 │   ├── data/               # Runtime data
 │   └── main.py             # FastAPI application
 │
-├── tests/                  # Smoke tests
+├── ui/app.py               # Streamlit interface
+├── eval/                   # Baselines, ablations, metrics, SUS
+├── tests/                  # Offline tests and smoke_test.py
 ├── assets/                 # README images
 ├── logs/                   # Application logs
 │
@@ -278,110 +263,84 @@ SecondBrain/
 
 # 🔬 Research Extensions
 
-SecondBrain has four research extensions on top of the base agentic RAG system. They are
-**additive and flag-gated**. `GRAPH_MODE=agent` runs the original two-node agent
-graph unchanged; `GRAPH_MODE=adaptive` (the default) runs the new graph in `secondbrain/graph/adaptive.py`.
-Every component falls back to the old behaviour on error. Implementation details, deviations
-from the design spec and known issues are in [`docs/IMPLEMENTATION_NOTES.md`](docs/IMPLEMENTATION_NOTES.md).
+The four research components follow the SRS. [`docs/SRS_TRACEABILITY.md`](docs/SRS_TRACEABILITY.md) maps every
+SRS requirement and test case to the code and lists what is still open.
 
-### P1 — Query-complexity router
-**Problem:** every query, even "hi", goes through the same expensive multi-step agent loop.
-**Solution:** `routing/classifier.py` labels each query `no_search` (answer directly), `simple`
-(one retrieval and one generation) or `complex` (tool-calling agent). Regex heuristics run first,
-and Gemini zero-shot classification is used only when the heuristics are unsure. Any failure
-falls back to `complex`. *Scope note:* this replaces the fine-tuned T5 router from the proposal
-with heuristics plus zero-shot classification. A trained router is future work.
+### P1: query-complexity router (`routing/classifier.py`)
+Every question gets a probability for each level: `no_search`, `simple` (one retrieval) or `complex` (agent loop).
+Clear cases come from rules, the others from Gemini. The router takes the **cheapest level whose cumulative
+probability reaches 1 − ε** (ε = 0.10), because sending a hard question down the cheap path is the costlier mistake.
+If the classification fails, the question is treated as `complex`.
 
-### P2 — LO-MCP (latency-optimised tool selection)
-**Problem:** every tool schema is injected into every LLM call, which costs tokens and latency.
-**Solution:** `lomcp/` embeds each tool's description once and caches the schemas and vectors in
-Redis (with an in-process fallback). It predicts the few tools a query needs and binds **only
-those schemas** to the LLM (`search_documents` is always included). External MCP clients get the
-same behaviour through the `discover_tools` meta-tool (tool-search pattern), because FastMCP
-always lists every registered tool.
+### P2: LO-MCP (`lomcp/`)
+The tool manifest (schema and description vector of every tool) is cached in Redis and rebuilt only when a tool
+changes. Only tools with similarity ≥ θ_t (0.35) that are close to the best match are exposed (k ≤ 3), and document
+search always is. If the agent misses a tool it calls `request_tools`, and the full manifest is loaded once.
+External MCP clients get the same selection through `discover_tools`.
 
-### P3 — AAM (Asynchronous Anti-drift Memory)
-**Problem:** long-term memory drifts, and outdated facts stay and keep being retrieved.
-**Solution:** when a session ends (`session_end: true` or the `end_session` MCP tool), a background
-job extracts facts and finds similar memories. An LLM judge labels each pair `SAME / CONTRADICTS / UNRELATED`.
-Contradicted memories are **deprecated** (not deleted) in a MongoDB status table, and recall filters
-them out. Per-turn synchronous memory writes are removed from the request path. *Scope note:*
-Mem0 already does some add/update/delete inference itself. AAM adds **auditable deprecation**
-and moves the work off the hot path.
+### P3: AAM, asynchronous anti-drift memory (`memory/reflection.py`)
+When a chat ends, a queued job extracts lasting facts and finds stored memories with similarity ≥ τ (0.80). An LLM
+judge labels each pair `SAME`, `CONTRADICTS` or `UNRELATED`. A contradicted memory is marked deprecated in Qdrant with
+a pointer to its successor, and the change is kept in MongoDB as an audit trail. Deprecated memories are never recalled.
 
-### P4 — Two-stage verification
-**Problem:** hallucinations, cascading errors, and low-quality chunks that pollute retrieval.
-**Solution:** **Stage 1 (ingestion)** runs `rag/processors/quality_filter.py`, which drops chunks
-that are too short, have a low alphabetic ratio, look like a table of contents, or are duplicates,
-and stores a `quality_score`. **Stage 2 (runtime)** runs `verification/confidence.py` and computes
-a measured confidence `C = w1·s_top + w2·r + w3·g` (top similarity, share of relevant chunks,
-groundedness check). Low confidence triggers **one retry** with a rewritten query, then the
-system **abstains and flags the question for human review**. *Scope note:* stage 1 is heuristic.
-The cross-encoder from the proposal is an optional add-on, because its cut-off must be calibrated
-per corpus.
+### P4: two-stage verification
+**At upload** (`rag/processors/quality_filter.py`): tables of contents, symbol noise and duplicates are rejected.
+Other chunks get a score Q(c) from length, share of letters, share of real words and, in documents with 8 or more
+chunks, consistency with the rest of the document. Chunks below θ₁ (0.50) and very short sentences are flagged for review.
 
-## Adaptive graph (`GRAPH_MODE=adaptive`)
+**At answer time** (`verification/confidence.py`): `C = 0.4·s_top + 0.3·r + 0.3·g` (top similarity, share of passages
+graded relevant, groundedness). An answer is delivered if C ≥ θ₂ (0.60) and it is not ungrounded. Otherwise the
+question is rewritten and retried once; after that the system abstains and passes it to a person (`/review/escalations`).
+
+## Workflow (`graph/adaptive.py`)
 
 ```mermaid
 flowchart TD
-  S([START]) --> M[recall_memory]
-  M --> C{classify}
-  C -- no_search --> CH[chat]
-  C -- simple --> R["retrieve (k = SIMPLE_K)"]
-  C -- complex --> T["select_tools (LO-MCP)"]
-  T --> A["agent (selected tools only)"]
-  A -- tool calls --> TN[tools]
-  TN --> A
+  S([START]) --> X["contextualize (follow-ups)"]
+  X --> C{"classify (P1)"}
+  C -- greeting --> CH[chat]
+  C --> M[recall_memory]
+  M -- no_search --> CH
+  M --> T["select_tools (P2)"]
+  T -- simple --> R[retrieve]
+  T -- complex --> A[agent]
+  A <--> TN[tools]
   A -- done --> E[collect_evidence]
-  R --> G[generate]
-  G --> V{"verify (confidence + groundedness)"}
+  R --> GR[grade] --> G[generate]
+  G --> V{"verify (P4)"}
   E --> V
-  V -- deliver --> F[finalize]
-  V -- "retry once" --> W["rewrite (k = RETRY_K)"]
-  W --> R
-  V -- abstain --> AB["abstain + needs_review"]
-  AB --> F
+  V -- "C ≥ θ₂" --> F[finalize]
+  V -- "retry once" --> W[rewrite] --> R
+  GR -- nothing relevant --> W
+  V -- abstain --> AB["abstain, pass to a person"] --> F
   CH --> F
-  F --> X([END])
+  F --> Z([END])
 ```
 
-On the `complex` route, evidence is captured from the `search_documents` tool artifact, so
-verification also runs on the agent path. The `no_search` route skips retrieval and verification.
+On the first try, grading and the groundedness check share one model call (`GRADE_MODE=combined`), so a simple
+question needs two model calls. `GRADE_MODE=separate` grades before generating.
 
-## Feature flags
+## Settings
 
-All flags live in `secondbrain/config.py` and are **read from the environment on every access**,
-so the evaluation harness can switch configurations at runtime.
+All settings are in `secondbrain/config.py` and are read from the environment on every access. The main ones:
 
 | Env var | Default | Meaning |
 |---|---|---|
-| `GRAPH_MODE` | `adaptive` | `adaptive` = new graph, `agent` = legacy graph |
-| `FORCE_ROUTE` | *(empty)* | `no_search` \| `simple` \| `complex`: forces the route (used for baselines) |
-| `ENABLE_ROUTER` | `1` | `0` → every query is `complex` |
-| `ROUTER_MODE` | `hybrid` | `heuristic` \| `llm` \| `hybrid` |
-| `SIMPLE_K` | `4` | chunks retrieved on the `simple` route |
-| `RETRY_K` | `6` | chunks retrieved on the retry after a query rewrite |
-| `MAX_AGENT_STEPS` | `4` | maximum agent ⇄ tools iterations on the `complex` route |
-| `ENABLE_LOMCP` | `1` | `0` → all tools are bound |
-| `LOMCP_TOP_K` | `3` | maximum number of predicted tools |
-| `LOMCP_MARGIN` | `0.08` | keep tools within this similarity of the best match |
-| `LOMCP_MIN_SIM` | `0.30` | minimum query–tool similarity |
-| `LOMCP_ALWAYS_INCLUDE` | `search_documents` | comma-separated tools that are always bound |
-| `ENABLE_VERIFY` | `1` | `0` → no confidence or grounding step |
-| `VERIFY_SIMPLE_LLM` | `0` | `1` → also run the LLM groundedness check on the `simple` route |
-| `CONF_W_RETRIEVAL` / `CONF_W_RELEVANCE` / `CONF_W_GROUNDED` | `0.30` / `0.20` / `0.50` | confidence weights w1 / w2 / w3 |
-| `CONF_SCORE_REL_MIN` | `0.50` | similarity at which a chunk counts as relevant (for `r`) |
-| `CONF_HIGH` / `CONF_MEDIUM` | `0.70` / `0.45` | label cut-offs |
-| `CONF_ABSTAIN` | `0.30` | below this → retry, then abstain |
-| `MAX_RETRIES` | `1` | query-rewrite retries before abstaining |
-| `QUALITY_ENABLED` | `1` | ingestion quality filter |
-| `QUALITY_MIN_CHARS` / `QUALITY_MIN_ALPHA` | `60` / `0.55` | quality-filter cut-offs |
-| `ENABLE_AAM` | `1` | `0` → legacy per-turn memory save in `finalize` |
-| `AAM_MODE` | `background` | `background` (FastAPI task) \| `queue` (RQ) \| `inline` |
-| `AAM_SIM_THRESHOLD` / `AAM_MAX_FACTS` | `0.60` / `8` | memory-conflict candidate threshold / facts per session |
+| `ROUTER_EPSILON` | `0.10` | ε |
+| `LOMCP_TOP_K` / `LOMCP_MIN_SIM` / `LOMCP_MARGIN` | `3` / `0.35` / `0.08` | k / θ_t / allowed distance to the best tool |
+| `AAM_SIM_THRESHOLD` | `0.80` | τ |
+| `QUALITY_MIN_SCORE` | `0.50` | θ₁ |
+| `CONF_ACCEPT` / `CONF_HIGH` | `0.60` / `0.80` | θ₂ / label "High" |
+| `CONF_W_RETRIEVAL` / `CONF_W_RELEVANCE` / `CONF_W_GROUNDED` | `0.40` / `0.30` / `0.30` | w₁ / w₂ / w₃ |
+| `LLM_MODEL` / `LLM_FALLBACK_MODEL` | `gemini-2.5-flash` / `gemini-3.5-flash-lite` | the fallback is used after one failed retry |
+| `UPLOAD_MODE` | `auto` | `auto` (queue if a worker runs) \| `queue` \| `inline` |
+| `AAM_MODE` | `queue` | `queue` (background thread if no worker runs) \| `background` \| `inline` |
+| `DOCUMENTS_COLLECTION` / `MEMORIES_COLLECTION` | `documents` / `memories` | Qdrant collections |
+| `ENABLE_ROUTER`, `ENABLE_LOMCP`, `ENABLE_AAM`, `ENABLE_VERIFY`, `ENABLE_MEMORY`, `FORCE_ROUTE` | on, on, on, on, on, empty | switches for baselines and ablations |
+| `GRAPH_MODE` | `adaptive` | `agent` runs the original two-node loop |
 
-> The `CONF_*` and `LOMCP_*` defaults are **not calibrated**. Run `eval/calibrate.py` on your own
-> documents before you switch production to `GRAPH_MODE=adaptive`.
+> **Upgrading:** documents and memories stored before this version are in the old collections (`Learning_RAG` with
+> 3072-dimension vectors, `User_Memory`). They are untouched but not searched. Upload the documents again.
 
 ## `/chat` contract
 
@@ -403,77 +362,54 @@ Example response on the `simple` route:
 
 ```json
 {
-  "answer": "You get 20 days of paid leave per year.",
+  "answer": "You get 22 days of paid leave per year [hr_policy.pdf, p. 3].",
   "confidence": "High",
-  "confidence_score": 0.892,
+  "confidence_score": 0.872,
   "route": "simple",
-  "grounded": null,
+  "grounded": true,
   "abstained": false,
   "needs_review": false,
-  "sources": [{"document": "hr_policy.pdf", "page": "3", "score": 0.82}],
-  "metrics": {
-    "t_memory_ms": 140.2, "t_classify_ms": 0.3, "t_retrieve_ms": 610.5,
-    "t_generate_ms": 1350.8, "t_verify_ms": 0.1, "t_finalize_ms": 0.2,
-    "latency_ms": 2115, "route_method": "heuristic", "retries": 0
-  },
+  "escalation_id": null,
+  "sources": [{"document": "hr_policy.pdf", "doc_id": "doc_1a2b3c", "page": "3", "score": 0.82, "snippet": "..."}],
+  "metrics": {"latency_ms": 1482, "tokens": 640, "llm_calls": 2, "tools_selected": ["search_documents"], "retries": 0},
   "reflection": null
 }
 ```
 
 | Field | Values |
 |---|---|
-| `confidence` | `High` \| `Medium` \| `Low` (measured), `N/A` (no document evidence used, e.g. `no_search`), `Unverified` (verification disabled or `GRAPH_MODE=agent`) |
-| `route` | `no_search` \| `simple` \| `complex` (`null` in legacy mode) |
-| `grounded` | result of the LLM groundedness check, or `null` if it was skipped |
-| `abstained` / `needs_review` | `true` when the system declined to answer after one retry |
-| `metrics` | per-node timings, `latency_ms`, `route_method`, `retries`. On the `complex` route it also has `tools_selected`, `schema_tokens_full` and `schema_tokens_selected` |
-| `reflection` | AAM scheduling result when `session_end` is `true` (e.g. `{"status": "scheduled"}`) |
+| `confidence` | `High` \| `Medium` (delivered), `Low` (abstained), `N/A` (no passages used), `Unverified` (verification off) |
+| `abstained` / `escalation_id` | the system declined to answer / id of the question in the review queue |
+| `sources` | cited pages; open one with `GET /documents/{doc_id}/pages/{page}` |
 
-## Ablation matrix
-
-| Config | env |
-|---|---|
-| **A — Naive RAG** | `GRAPH_MODE=adaptive FORCE_ROUTE=simple ENABLE_VERIFY=0 ENABLE_LOMCP=0 ENABLE_AAM=0` |
-| **B — Standard agentic RAG** | `GRAPH_MODE=adaptive FORCE_ROUTE=complex ENABLE_VERIFY=0 ENABLE_LOMCP=0 ENABLE_AAM=0` |
-| **Full system** | `GRAPH_MODE=adaptive` (all defaults) |
-| Full − router | `FORCE_ROUTE=complex` |
-| Full − LO-MCP | `ENABLE_LOMCP=0` |
-| Full − AAM | `ENABLE_AAM=0` |
-| Full − verification | `ENABLE_VERIFY=0` |
+A question may have up to 1000 characters. Invalid input gives 400, an unavailable model 503, both with a clear `detail`.
 
 ## Tests and evaluation
 
-Offline unit and graph tests (no network, no API key; Python 3.12):
-
 ```bash
-pip install -r requirements-dev.txt && pytest -q
+pip install -r requirements-dev.txt && pytest -q      # offline: no network, databases or API key
+python tests/smoke_test.py                            # live: needs the databases and a real key
 ```
 
-`tests/smoke_test.py` is a separate **live** integration script. It needs a real `GOOGLE_API_KEY`,
-Qdrant, MongoDB and Mem0. Run it with `python tests/smoke_test.py`.
-
-The evaluation harness reads `eval/data/queries.jsonl` (one `{"id", "query", "label", "answerable", "gold"}`
-object per line) and `eval/data/memory_conflicts.jsonl`. The committed files are small samples; replace them
-with ~100 queries and ≥30 conflict pairs built from your own documents:
+Evaluation compares Naive RAG (`A_naive`), standard agentic RAG (`B_agentic`), the full system and four ablations
+(`full_no_router`, `full_no_lomcp`, `full_no_aam`, `full_no_verify`):
 
 ```bash
-# 1. calibrate the confidence thresholds (answerable vs unanswerable top-1 scores)
-python -m eval.calibrate eval/data/queries.jsonl
+export DOCUMENTS_COLLECTION=eval_documents MONGO_DB=secondbrain_eval LLM_FALLBACK_MODEL=none
+python -m eval.seed eval/data/sample_corpus
+python -m eval.run_eval eval/data/sample_queries.jsonl out/results.jsonl [config ...]   # start again to resume
+python -m eval.metrics out/results.jsonl              # faithfulness, context precision, answer relevancy
+python -m eval.report out/results.scored.jsonl        # table with quality, p50/p95 latency, tokens
 
-# 2. run the ablation configs (all configs if none are named)
-python -m eval.run_eval eval/data/queries.jsonl out/results.csv [config ...]
-#    configs: A_naive B_agentic full full_no_router full_no_lomcp full_no_verify full_no_aam
-
-# 3. P2 scaling: LO-MCP against a simulated 40-tool registry (embeddings only)
-python -m eval.lomcp_scaling out/lomcp_scaling.csv
-
-# 4. P3 stale-fact rate, baseline vs AAM
-ENABLE_AAM=0 python -m eval.memory_drift eval/data/memory_conflicts.jsonl out/drift_base.csv
-ENABLE_AAM=1 python -m eval.memory_drift eval/data/memory_conflicts.jsonl out/drift_aam.csv
+python -m eval.lomcp_scaling                          # P2 with 40 tools (embeddings only)
+ENABLE_AAM=1 python -m eval.memory_drift eval/data/memory_conflicts.jsonl out/drift.csv   # P3, compare with ENABLE_AAM=0
+python -m eval.calibrate eval/data/sample_queries.jsonl   # score ranges of answerable and unanswerable questions
+python -m eval.sus pilot.csv                          # usability score of the pilot
 ```
 
-The Gemini free tier allows only 20 `gemini-2.5-flash` requests per day, which is not enough for a full
-ablation run (7 configs × ~100 queries × 1–4 LLM calls). Use a paid key or run configs on separate days.
+The metrics follow the RAGAS definitions but are implemented in `eval/metrics.py`, because the `ragas` package needs a
+newer LangChain than this project pins. The sample corpus only shows that the tools work; results for the report need
+your own documents and about 100 questions.
 
 ---
 
@@ -524,6 +460,7 @@ docker compose up --build
 This launches:
 
 - FastAPI Server
+- Streamlit interface (http://localhost:8501)
 - Redis
 - MongoDB
 - Qdrant
@@ -571,10 +508,17 @@ Start the FastAPI server:
 uvicorn secondbrain.main:app --reload
 ```
 
-Start the Redis worker in another terminal:
+Start the worker in another terminal (optional: without it, uploads are indexed during the request):
 
 ```bash
 python -m secondbrain.queues.worker
+```
+
+Start the Streamlit interface in a third terminal, then open http://localhost:8501:
+
+```bash
+pip install -r requirements-ui.txt
+streamlit run ui/app.py
 ```
 
 The API will be available at:
@@ -599,7 +543,8 @@ SecondBrain is fully containerized using Docker Compose, making the entire appli
 | Container | Purpose |
 |-----------|---------|
 | `secondbrain-api` | FastAPI application |
-| `secondbrain-worker` | Background document processing |
+| `secondbrain-ui` | Streamlit interface |
+| `worker` | Ingestion and memory review; scale with `--scale worker=3` |
 | `secondbrain-mongodb` | Conversation state & memory |
 | `secondbrain-qdrant` | Vector database |
 | `secondbrain-redis` | Background job queue |
@@ -641,7 +586,8 @@ docker ps
 Expected running containers:
 
 - secondbrain-api
-- secondbrain-worker
+- secondbrain-ui
+- the worker (named by Docker Compose)
 - secondbrain-mongodb
 - secondbrain-qdrant
 - secondbrain-redis
@@ -656,6 +602,7 @@ Docker volumes are used to persist application data.
 |---------|--------|
 | `mongodb_data` | MongoDB data |
 | `qdrant_data` | Vector embeddings |
+| `redis_data` | Queued jobs and the tool-schema cache |
 
 This ensures conversations and indexed documents remain available even after restarting the containers.
 ---
@@ -676,12 +623,20 @@ http://localhost:8000/docs
 
 | Method | Endpoint | Description |
 |---------|----------|-------------|
-| **POST** | `/upload` | Upload and index PDF documents |
-| **POST** | `/chat` | Chat with indexed documents |
-| **GET** | `/jobs/{job_id}` | Check background processing status |
-| **GET** | `/healthz` | Liveness check (`{"status": "ok"}`) |
-| **GET** | `/documents` | Names of all indexed documents |
-| **POST** | `/sessions/{thread_id}/end` | End a conversation and run AAM reflection |
+| **POST** | `/upload` | Upload a PDF, DOCX or TXT file (202 when queued) |
+| **GET** | `/documents` | All documents with state, pages and quality statistics |
+| **GET** | `/documents/{doc_id}` | One document, e.g. to follow its state |
+| **DELETE** | `/documents/{doc_id}` | Take a document out of search (marked Deprecated) |
+| **GET** | `/documents/{doc_id}/pages/{page}` | Citation viewer |
+| **POST** | `/chat` | Ask a question |
+| **GET** | `/sessions?user_id=` | Chats of a user |
+| **GET** | `/sessions/{id}` | Full conversation with sources |
+| **POST** | `/sessions/{id}/end` | End a chat and start the memory review |
+| **GET** | `/review/escalations` | Questions waiting for a person; `POST …/{id}/resolve` answers one |
+| **GET** | `/review/chunks` | Flagged passages; `POST …/{flag_id}/approve` or `/reject` decides |
+| **GET** | `/logs/summary` | Route mix, latency (median, 95th percentile), tokens |
+| **GET** | `/jobs/{job_id}` | Status of a queued job |
+| **GET** | `/healthz` | Liveness check |
 | **GET** | `/system` | Every feature flag and threshold, grouped by extension |
 | **POST** | `/route` | Router playground: how a query would be classified |
 | **POST** | `/tools/predict` | LO-MCP playground: per-tool similarity and the bound subset |
@@ -689,8 +644,7 @@ http://localhost:8000/docs
 | **DELETE** | `/memories/{memory_id}` | Forget a memory |
 | **GET** | `/memories/history` | AAM audit trail of deprecated memories |
 
-The web UI at `/` (chat with answer inspector, knowledge base, memory, pipeline graph, Tool Lab,
-analytics, system, plus a guided "Present" tour and a Ctrl+K command palette) is built on these endpoints.
+The Streamlit interface and the web page at `/` are built on these endpoints.
 
 ---
 
@@ -726,9 +680,9 @@ Instead of exposing only REST APIs, MCP enables AI assistants to invoke tools, r
 | Tool | Description |
 |------|-------------|
 | `ask_secondbrain` | Query the complete RAG pipeline with memory support |
-| `search_documents` | Perform semantic search across indexed documents |
-| `upload_document` | Upload new documents to the knowledge base |
-| `memory` | Access and manage long-term memory |
+| `search_documents` | Semantic search; returns passages with document and page |
+| `upload_document` | Index a local file inside `MCP_UPLOAD_DIR` (default: the home folder) |
+| `remember`, `forget`, `list_memories` | Manage long-term memory |
 | `end_session` | Mark a conversation as finished so long-term memory is reconciled in the background (AAM) |
 | `discover_tools` | Describe a task; returns only the schemas of the tools relevant to it (LO-MCP tool search) |
 
@@ -802,9 +756,8 @@ The MCP server allows external AI systems to securely access the capabilities of
 
 SecondBrain is designed with extensibility in mind. Some planned enhancements include:
 
-- 🌐 Web-based user interface
 - 🔐 User authentication and role-based access control
-- 📚 Support for additional document formats (DOCX, Markdown, HTML, TXT)
+- 📚 Scanned documents (OCR), tables and images
 - ☁️ Cloud storage integration (AWS S3, Google Cloud Storage)
 - 🔍 Hybrid Search (Semantic + Keyword Search)
 - ⚡ Streaming responses using Server-Sent Events (SSE)
@@ -814,7 +767,6 @@ SecondBrain is designed with extensibility in mind. Some planned enhancements in
 - 🤖 Multi-agent collaboration workflows
 - 🗣 Voice input and speech synthesis
 - 🌍 Multi-language document support
-- 📱 Web and mobile client applications
 - 🚀 Kubernetes deployment for horizontal scaling
 
 ---

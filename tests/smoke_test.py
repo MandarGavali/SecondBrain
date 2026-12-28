@@ -5,6 +5,9 @@ from pathlib import Path
 # Add project root to path
 sys.path.append(str(Path(__file__).resolve().parent.parent))
 
+from dotenv import load_dotenv
+load_dotenv()
+
 def run_smoke_tests():
     print("====================================================")
     print("SecondBrain Smoke Test")
@@ -34,8 +37,8 @@ def run_smoke_tests():
 
     # Test 2: LangGraph compiled
     try:
-        from secondbrain.graph.workflow import create_graph
-        graph = create_graph()
+        from secondbrain.agent.service import get_adaptive_graph
+        graph = get_adaptive_graph()
         if graph:
             log_result("LangGraph compiled", True)
         else:
@@ -58,14 +61,9 @@ def run_smoke_tests():
 
     # Test 4: Qdrant connection
     try:
-        from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
-        from secondbrain.rag.vectorstore.qdrant_store import get_existing_vector_store
-        embedding_model = get_embedding_model()
-        vector_store = get_existing_vector_store(embedding_model)
-        if vector_store:
-            log_result("Qdrant connection", True)
-        else:
-            log_result("Qdrant connection", False, "Vector store object is None")
+        from secondbrain.rag.vectorstore.qdrant_store import collection_exists
+        collection_exists()
+        log_result("Qdrant connection", True)
     except Exception as e:
         if logger: logger.exception("Qdrant failed")
         log_result("Qdrant connection", False, str(e))
@@ -91,9 +89,10 @@ def run_smoke_tests():
         from secondbrain.memory.memory_manager import MemoryManager
         manager = MemoryManager()
         test_user = f"smoke_test_user_{uuid.uuid4()}"
-        manager.save_long_term(test_user, [{"role": "user", "content": "I like python."}])
-        results = manager.get_long_term(test_user, "What do I like?")
-        if results and isinstance(results, dict):
+        manager.long_term.save_memory(test_user, [{"role": "user", "content": "I like python."}], infer=False)
+        results = manager.get_long_term(test_user, "What do I like?")["results"]
+        if results:
+            manager.long_term.delete_memory(results[0]["id"])  # leave nothing behind
             log_result("Memory manager operational", True)
         else:
             log_result("Memory manager operational", False, "Invalid memory retrieval format")

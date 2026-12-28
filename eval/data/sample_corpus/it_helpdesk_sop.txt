@@ -1,0 +1,2 @@
+IT Helpdesk Standard Operating Procedure. To reset a VPN password, the employee raises a ticket in the helpdesk portal, confirms the registered mobile number and receives a temporary password that is valid for four hours. The new password must have at least twelve characters.
+A laptop that is lost must be reported to the helpdesk within two hours, so that its access can be blocked. Tickets marked urgent are answered within one hour and all other tickets within one working day.

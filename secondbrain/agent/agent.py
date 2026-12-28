@@ -1,13 +1,22 @@
-from langchain_core.runnables import Runnable
-from secondbrain.rag.llm.gemini_llm import get_llm
-
-from secondbrain.agent.tools import get_tools
 from secondbrain.agent.prompts import agent_prompt
+from secondbrain.rag.llm.gemini_llm import call_llm
 
 
-def create_agent(tools=None) -> Runnable:
-    """Creates the Gemini agent. `tools` = subset to bind (LO-MCP); default = all tools."""
-    llm = get_llm()
-    tools = tools if tools is not None else get_tools()
-    llm_with_tools = llm.bind_tools(tools)
-    return agent_prompt | llm_with_tools
+class Agent:
+    """Tool-calling Gemini agent that sees only the given tool schemas (LO-MCP)."""
+
+    def __init__(self, schemas: list[dict]):
+        self.schemas = schemas
+
+    def invoke(self, payload: dict):
+        return call_llm(agent_prompt.format_messages(**payload), tools=self.schemas)
+
+
+def create_agent(schemas: list[dict] | None = None) -> Agent:
+    """`schemas` = subset to expose; default = every tool."""
+    if schemas is None:
+        from secondbrain.agent.tools import get_tools
+        from secondbrain.lomcp.specs import tool_schema
+
+        schemas = [tool_schema(t) for t in get_tools()]
+    return Agent(schemas)

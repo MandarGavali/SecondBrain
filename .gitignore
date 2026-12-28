@@ -77,6 +77,8 @@ desktop.ini
 # Runtime Data
 # ============================================================
 secondbrain/data/raw/*
+secondbrain/data/tmp/
+out/
 !secondbrain/data/raw/.gitkeep
 
 secondbrain/data/processed/*

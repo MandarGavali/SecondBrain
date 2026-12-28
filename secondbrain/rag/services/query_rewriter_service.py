@@ -1,31 +1,34 @@
-from functools import lru_cache
+import re
 
-from secondbrain.rag.llm.gemini_llm import get_llm
+from langchain_core.messages import AIMessage
 
+from secondbrain.rag.llm.gemini_llm import _recent, ask_llm
 
-@lru_cache(maxsize=1)
-def _llm():
-    return get_llm()
+_FOLLOW_UP = re.compile(
+    r"\b(it|its|they|them|their|those|these|this one|that one|he|she|his|her|the same|the above|previous|earlier)\b"
+    r"|^\s*(and|also|then|but|what about|how about|why|which one|what else|tell me more|explain more|more)\b",
+    re.IGNORECASE,
+)
+
 
 def rewrite_query(query: str) -> str:
-    """
-    Rewrites the user's query to improve document retrieval.
-    """
+    """Rewrite a query that retrieved weak evidence. Used at most once per turn."""
+    return ask_llm("Rewrite this question so that a semantic search over an organization's documents finds better "
+                   "passages. Use the words a policy or manual would use and keep the meaning. Do not answer it. "
+                   f"Return only the rewritten question.\n\nQuestion: {query}") or query
 
-    prompt = f"""
-Rewrite the user's query to improve document retrieval.
 
-Do NOT answer the question.
+def needs_context(query: str, history: list) -> bool:
+    """True for follow-ups that cannot be understood without the conversation ("and for interns?")."""
+    if not any(isinstance(m, AIMessage) for m in history or []):
+        return False
+    return bool(_FOLLOW_UP.search(query)) or len(query.split()) <= 3
 
-Only rewrite it so that a vector database can retrieve better documents.
 
-Original Query:
-
-{query}
-
-Return only the rewritten query.
-"""
-
-    response = _llm().invoke(prompt)
-
-    return response.content.strip()
+def make_standalone(query: str, history: list) -> str:
+    """Resolve a follow-up question from the session history."""
+    lines = "\n".join(f"{'Assistant' if isinstance(m, AIMessage) else 'User'}: {m.content[:600]}"
+                      for m in _recent(history))
+    return ask_llm("Rewrite the last user message as one self-contained question, using the conversation to replace "
+                   "pronouns and missing words. If it already stands alone or is only a greeting or thanks, return it "
+                   f"unchanged. Return only the question.\n\nConversation:\n{lines}\n\nLast message: {query}") or query

@@ -16,7 +16,7 @@ def get_job_status(job_id: str):
     Returns the current status of a background job.
     """
     start_time = time.time()
-    logger.info(f"Request received. User query/job_id: {job_id}")
+    logger.info(f"Request received. job_id: {job_id}")
 
     try:
         job = Job.fetch(

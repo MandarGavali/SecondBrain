@@ -10,6 +10,7 @@ class ChatResponse(BaseModel):
     grounded: Optional[bool] = None
     abstained: bool = False
     needs_review: bool = False
-    sources: list[dict] = []
+    escalation_id: Optional[str] = None      # set when the question was passed to a person
+    sources: list[dict] = []                 # [{document, doc_id, page, score, snippet}]
     metrics: dict = {}
     reflection: Optional[dict] = None

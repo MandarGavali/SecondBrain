@@ -1,6 +1,7 @@
 from mcp.server.fastmcp import FastMCP
 
 from secondbrain.agent.service import list_memories
+from secondbrain.config import settings
 
 
 def register_resources(mcp: FastMCP):
@@ -9,10 +10,10 @@ def register_resources(mcp: FastMCP):
     def system_resource():
 
         return {
-            "project": "SecondBrain",
+            "project": "Agentic Knowledge Navigator (SecondBrain)",
             "version": "1.0",
             "framework": "LangGraph",
-            "llm": "Gemini 2.5 Flash",
+            "llm": settings.llm_model,
             "vector_store": "Qdrant",
             "memory": "Mem0",
         }
@@ -27,9 +28,6 @@ def register_resources(mcp: FastMCP):
     @mcp.resource("secondbrain://documents")
     def documents_resource():
 
-        return {
-            "message": (
-                "Knowledge Base Resource.\n"
-                "Future version will expose indexed documents."
-            )
-        }
+        from secondbrain.documents import registry
+
+        return [{k: d[k] for k in ("doc_id", "name", "type", "status")} for d in registry.list_all()]

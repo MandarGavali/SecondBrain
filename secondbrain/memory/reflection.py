@@ -1,5 +1,3 @@
-import json
-import re
 import threading
 from datetime import datetime, timezone
 
@@ -7,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from secondbrain.config import settings
 from secondbrain.core.logger import get_logger
+from secondbrain.utils.jsonx import parse_json
 from secondbrain.utils.text import message_text
 
 logger = get_logger("memory.reflection")
@@ -35,9 +34,9 @@ Return ONLY a JSON object mapping the memory number to a label, e.g. {{"1": "CON
 
 
 def _default_llm_call(prompt: str) -> str:
-    from secondbrain.rag.llm.gemini_llm import get_llm
+    from secondbrain.rag.llm.gemini_llm import ask_llm
 
-    return message_text(get_llm().invoke(prompt).content)
+    return ask_llm(prompt)
 
 
 def build_transcript(messages: list, max_messages: int = 40) -> list[dict]:
@@ -55,16 +54,6 @@ def build_transcript(messages: list, max_messages: int = 40) -> list[dict]:
     return out[-max_messages:]
 
 
-def _parse_json(text: str, opener: str, closer: str):
-    match = re.search(re.escape(opener) + r".*" + re.escape(closer), text or "", re.DOTALL)
-    if not match:
-        return None
-    try:
-        return json.loads(match.group(0))
-    except json.JSONDecodeError:
-        return None
-
-
 def extract_facts(transcript: list[dict], llm_call=None) -> list[str]:
     llm_call = llm_call or _default_llm_call
     text = "\n".join(f"{t['role'].capitalize()}: {t['content']}" for t in transcript)[-6000:]
@@ -73,7 +62,7 @@ def extract_facts(transcript: list[dict], llm_call=None) -> list[str]:
         max_facts=settings.aam_max_facts,
         transcript=text,
     )
-    data = _parse_json(llm_call(prompt), "[", "]")
+    data = parse_json(llm_call(prompt), "[", "]")
     if not isinstance(data, list):
         return []
     facts = [f.strip() for f in data if isinstance(f, str) and f.strip()]
@@ -84,7 +73,7 @@ def judge_conflicts(fact: str, candidates: list[dict], llm_call=None) -> dict[in
     """Return {candidate_index (0-based): 'SAME'|'CONTRADICTS'|'UNRELATED'}. Parse failure -> {}."""
     llm_call = llm_call or _default_llm_call
     numbered = "\n".join(f"{i + 1}. {c.get('memory', '')}" for i, c in enumerate(candidates))
-    data = _parse_json(llm_call(_JUDGE_PROMPT.format(fact=fact, numbered=numbered)), "{", "}")
+    data = parse_json(llm_call(_JUDGE_PROMPT.format(fact=fact, numbered=numbered)), "{", "}")
     labels: dict[int, str] = {}
     if isinstance(data, dict):
         for key, value in data.items():
@@ -99,10 +88,16 @@ def judge_conflicts(fact: str, candidates: list[dict], llm_call=None) -> dict[in
 
 
 def reflect_session(user_id: str, transcript: list[dict], *, memory=None, store=None, llm_call=None) -> dict:
-    """Background job. Extract facts, detect conflicts, deprecate stale memories, store new facts.
+    """Background job: extract facts from the conversation and reconcile them with long-term memory."""
+    return reconcile_facts(user_id, extract_facts(transcript, llm_call), memory=memory, store=store,
+                           llm_call=llm_call)
 
-    memory: object with search_memory(user_id, query, limit) and save_memory(user_id, messages, metadata, infer)
-    store : MemoryStatusStore-like (deprecated_ids, deprecate)
+
+def reconcile_facts(user_id: str, facts: list[str], *, memory=None, store=None, llm_call=None) -> dict:
+    """If sim(f, m) >= tau and the judge says CONTRADICTS: deprecate m and store f with a pointer to it.
+
+    memory: object with search_memory, save_memory and deprecate_memory
+    store : MemoryStatusStore-like audit trail (deprecated_ids, deprecate)
     """
     if memory is None:
         from secondbrain.memory.memory_manager import get_memory_manager
@@ -113,19 +108,13 @@ def reflect_session(user_id: str, transcript: list[dict], *, memory=None, store=
 
         store = get_status_store()
 
-    stats = {"facts": 0, "added": 0, "skipped_same": 0, "deprecated": 0}
-    facts = extract_facts(transcript, llm_call)
-    stats["facts"] = len(facts)
+    stats = {"facts": len(facts), "added": 0, "skipped_same": 0, "deprecated": 0}
     deprecated = store.deprecated_ids(user_id)
 
     for fact in facts:
         found = memory.search_memory(user_id=user_id, query=fact, limit=5)
-        items = found.get("results", []) if isinstance(found, dict) else (found or [])
-        candidates = [
-            m for m in items
-            if m.get("id") not in deprecated
-            and (m.get("score") is None or m["score"] >= settings.aam_sim_threshold)
-        ]
+        candidates = [m for m in found["results"]
+                      if m.get("id") not in deprecated and m["score"] >= settings.aam_sim_threshold]
         labels = judge_conflicts(fact, candidates, llm_call) if candidates else {}
         contradicted = [candidates[i] for i, lab in labels.items() if lab == "CONTRADICTS"]
         if any(lab == "SAME" for lab in labels.values()) and not contradicted:
@@ -135,7 +124,7 @@ def reflect_session(user_id: str, transcript: list[dict], *, memory=None, store=
         saved = memory.save_memory(
             user_id=user_id,
             messages=[{"role": "user", "content": fact}],
-            metadata={"status": "active", "source": "aam",
+            metadata={"status": "active", "source": "aam", "supersedes": [m["id"] for m in contradicted],
                       "created_at": datetime.now(timezone.utc).isoformat()},
             infer=False,
         )
@@ -149,9 +138,10 @@ def reflect_session(user_id: str, transcript: list[dict], *, memory=None, store=
                 superseded_by=new_id, new_text=fact, reason="contradiction",
             )
             deprecated.add(old["id"])
+            memory.deprecate_memory(old["id"], new_id)
             stats["deprecated"] += 1
 
-    logger.info(f"AAM reflection for user={user_id}: {stats}")
+    logger.info(f"AAM: {stats}")
     return stats
 
 
@@ -165,13 +155,18 @@ def _safe_reflect(user_id: str, transcript: list[dict]) -> None:
 def schedule_reflection(user_id: str, transcript: list[dict], background_tasks=None) -> dict:
     if not transcript:
         return {"status": "skipped", "reason": "empty transcript"}
-    mode = (settings.aam_mode or "background").lower()
+    mode = (settings.aam_mode or "queue").lower()
     if mode == "queue":
-        from secondbrain.queues.client import queue
-        from secondbrain.queues.jobs import reflect_session_job
+        from secondbrain.queues.client import RETRY, queue, worker_available
 
-        job = queue.enqueue(reflect_session_job, user_id, transcript)
-        return {"status": "queued", "job_id": job.id}
+        if worker_available():
+            from secondbrain.queues.jobs import reflect_session_job
+
+            # RQ logs the description; the default one would contain the conversation
+            job = queue.enqueue(reflect_session_job, user_id, transcript, retry=RETRY,
+                                description="memory review")
+            return {"status": "queued", "job_id": job.id}
+        logger.info("No queue worker is running; reflecting in the background of the API process")
     if mode == "inline":
         return {"status": "done", "stats": reflect_session(user_id, transcript)}
     if background_tasks is not None:

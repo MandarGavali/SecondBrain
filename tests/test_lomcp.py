@@ -1,6 +1,5 @@
 from langchain_core.tools import StructuredTool
 
-from secondbrain.lomcp import cache
 from secondbrain.lomcp.predictor import ToolIndex, cosine, select_names
 
 
@@ -33,9 +32,36 @@ def _tool(name, desc):
     return StructuredTool.from_function(func=lambda query="": "x", name=name, description=desc)
 
 
-def test_predict_selects_subset(monkeypatch):
-    monkeypatch.setattr(cache, "_get_redis", lambda: None)
-    cache._local.clear()
+def test_t9_one_tool_among_forty(embedder, monkeypatch):
+    from eval.lomcp_scaling import EXTRA_TOOLS
+    from secondbrain.agent.tools import get_tools
+
+    monkeypatch.setenv("LOMCP_MIN_SIM", "0.05")
+    tools = [*get_tools(), *(_tool(n, d) for n, d in EXTRA_TOOLS.items())]
+    index = ToolIndex(tools, embedder=embedder)
+    info = index.predict("get the current weather forecast for a city")
+    assert len(tools) == 40 and info["best"] == "get_weather"
+    assert set(info["names"]) == {"get_weather", "search_documents"}
+    assert [s["function"]["name"] for s in index.schemas(info["names"])] == info["names"]
+    assert info["tokens_selected"] < 0.2 * info["tokens_full"]
+
+
+def test_manifest_is_embedded_once_and_read_from_the_cache():
+    class Counting(FakeEmbedder):
+        built = 0
+
+        def embed_documents(self, texts):
+            Counting.built += 1
+            return super().embed_documents(texts)
+
+    for _ in range(3):  # e.g. three API processes
+        ToolIndex([_tool("list_documents", "list")], embedder=Counting()).predict("list")
+    assert Counting.built == 1
+    ToolIndex([_tool("list_documents", "list, changed")], embedder=Counting()).predict("list")
+    assert Counting.built == 2
+
+
+def test_predict_selects_subset():
     tools = [
         _tool("search_documents", "search document passages"),
         _tool("list_documents", "list document names"),

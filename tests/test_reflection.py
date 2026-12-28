@@ -13,7 +13,12 @@ class FakeMemory:
 
     def save_memory(self, user_id, messages, metadata=None, infer=True):
         self.saved.append(messages[0]["content"])
+        self.metadata = metadata
         return {"results": [{"id": "m2", "memory": messages[0]["content"]}]}
+
+
+    def deprecate_memory(self, memory_id, superseded_by):
+        self.deprecated = (memory_id, superseded_by)
 
 
 class FakeStore:
@@ -33,13 +38,41 @@ def fake_llm(prompt: str) -> str:
     return json.dumps(["User now works from home 3 days a week"])
 
 
-def test_contradiction_deprecates_old_and_adds_new():
+def test_tc09_contradiction_deprecates_old_and_adds_new():
     mem, store = FakeMemory(), FakeStore()
     stats = reflect_session("u1", [{"role": "user", "content": "I work from home 3 days now"}],
                             memory=mem, store=store, llm_call=fake_llm)
     assert stats == {"facts": 1, "added": 1, "skipped_same": 0, "deprecated": 1}
     assert "m1" in store.dead and store.dead["m1"][0] == "m2"
     assert mem.saved == ["User now works from home 3 days a week"]
+    assert mem.metadata["supersedes"] == ["m1"] and mem.metadata["status"] == "active"
+    assert mem.deprecated == ("m1", "m2")
+
+
+def test_similarity_below_tau_is_not_judged():
+    mem, store = FakeMemory(), FakeStore()
+    mem.items[0]["score"] = 0.79
+
+    def llm(prompt):
+        assert "Existing memories" not in prompt
+        return json.dumps(["User likes tea"])
+
+    stats = reflect_session("u1", [{"role": "user", "content": "x"}], memory=mem, store=store, llm_call=llm)
+    assert stats["added"] == 1 and not store.dead
+
+
+def test_reflection_is_queued_when_a_worker_runs(monkeypatch):
+    from secondbrain.memory.reflection import schedule_reflection
+    from secondbrain.queues import client, jobs
+
+    class Job:
+        id = "j1"
+
+    seen = []
+    monkeypatch.setattr(client, "worker_available", lambda: True)
+    monkeypatch.setattr(client.queue, "enqueue", lambda fn, *a, **kw: seen.append(fn) or seen.append(kw["description"]) or Job())
+    assert schedule_reflection("u1", [{"role": "user", "content": "x"}]) == {"status": "queued", "job_id": "j1"}
+    assert seen == [jobs.reflect_session_job, "memory review"]  # no chat text in the worker log
 
 
 def test_same_fact_is_not_duplicated():

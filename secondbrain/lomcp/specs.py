@@ -28,6 +28,18 @@ TOOL_EXAMPLES = {
 }
 
 
+# Always exposed next to the predicted tools: how the agent asks for a tool the prediction left out.
+REQUEST_TOOLS = "request_tools"
+REQUEST_TOOLS_SCHEMA = {
+    "type": "function",
+    "function": {
+        "name": REQUEST_TOOLS,
+        "description": "Call this only if none of your tools fits the task; the full tool list is then loaded.",
+        "parameters": {"type": "object", "properties": {"need": {"type": "string"}}, "required": ["need"]},
+    },
+}
+
+
 def tool_schema(tool) -> dict:
     """The JSON schema that would be sent to the LLM for this tool."""
     return convert_to_openai_tool(tool)

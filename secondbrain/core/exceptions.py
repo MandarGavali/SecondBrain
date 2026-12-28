@@ -22,6 +22,10 @@ class ValidationError(SecondBrainError):
     """Raised when input validation fails."""
     pass
 
+class DocumentRejected(ValidationError):
+    """Raised when an uploaded file cannot be accepted (type, size, pages, corrupt, no text)."""
+    pass
+
 class GenerationError(SecondBrainError):
     """Raised when answer/summary generation fails."""
     pass

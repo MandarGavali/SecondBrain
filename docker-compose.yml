@@ -38,8 +38,7 @@ services:
       context: .
       dockerfile: Dockerfile
 
-    container_name: secondbrain-worker
-
+    # no container_name, so it can be scaled: docker compose up --scale worker=3
     command: python -m secondbrain.queues.worker
 
     env_file:
@@ -60,6 +59,31 @@ services:
         condition: service_started
       qdrant:
         condition: service_started
+
+    restart: unless-stopped
+
+    networks:
+      - secondbrain-network
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        REQUIREMENTS: requirements-ui.txt
+
+    container_name: secondbrain-ui
+
+    command: streamlit run ui/app.py --server.port 8501 --server.address 0.0.0.0 --browser.gatherUsageStats false
+
+    ports:
+      - "8501:8501"
+
+    environment:
+      API_URL: http://api:8000
+
+    depends_on:
+      - api
 
     restart: unless-stopped
 
@@ -87,8 +111,14 @@ services:
 
     container_name: secondbrain-redis
 
+    # append-only file: queued jobs survive a restart
+    command: redis-server --appendonly yes
+
     ports:
       - "6379:6379"
+
+    volumes:
+      - redis_data:/data
 
     restart: unless-stopped
 
@@ -119,4 +149,5 @@ networks:
 volumes:
   mongodb_data:
   qdrant_data:
+  redis_data:
   shared_data:

@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from secondbrain.config import _DEFS, settings
+from secondbrain.core.exceptions import ValidationError
 from secondbrain.core.logger import get_logger
 
 logger = get_logger("api.insights")
@@ -10,14 +11,19 @@ router = APIRouter()
 
 # UI grouping of the flags in config.py (anything not listed lands in "other")
 _GROUPS = {
-    "Orchestration": ["graph_mode", "force_route", "max_agent_steps", "simple_k", "retry_k"],
-    "P1 · Adaptive router": ["enable_router", "router_mode"],
+    "Orchestration": ["graph_mode", "force_route", "max_agent_steps", "simple_k", "retry_k",
+                      "max_query_chars", "history_messages", "enable_memory"],
+    "Models and stores": ["llm_model", "llm_fallback_model", "llm_thinking_budget", "embedding_model",
+                          "embedding_dim", "documents_collection", "memories_collection"],
+    "P1 · Adaptive router": ["enable_router", "router_mode", "router_epsilon"],
     "P2 · LO-MCP tool selection": ["enable_lomcp", "lomcp_top_k", "lomcp_margin", "lomcp_min_sim",
                                    "lomcp_always_include"],
     "P3 · Adaptive memory (AAM)": ["enable_aam", "aam_mode", "aam_sim_threshold", "aam_max_facts"],
-    "P4 · Verification": ["enable_verify", "verify_simple_llm", "w_retrieval", "w_relevance", "w_grounded",
-                          "score_rel_min", "conf_high", "conf_medium", "conf_abstain", "max_retries"],
-    "Ingestion quality": ["quality_enabled", "quality_min_chars", "quality_min_alpha"],
+    "P4 · Verification": ["enable_verify", "grade_mode", "w_retrieval", "w_relevance", "w_grounded",
+                          "score_rel_min", "conf_accept", "conf_high", "max_retries", "review_contact"],
+    "Ingestion": ["upload_mode", "upload_max_mb", "upload_max_pages", "replace_same_name", "chunk_mode",
+                  "chunk_size", "chunk_overlap", "quality_enabled", "quality_min_score", "quality_min_chars",
+                  "quality_min_alpha"],
 }
 
 
@@ -33,6 +39,8 @@ class MemoryIn(BaseModel):
 def _quota_safe(fn):
     try:
         return fn()
+    except ValidationError:
+        raise
     except Exception as e:
         if "RESOURCE_EXHAUSTED" in str(e):
             raise HTTPException(status_code=503, detail="Gemini API quota exceeded. Please try again later.")
@@ -71,8 +79,9 @@ def tools_predict(body: QueryIn):
 
     info = _quota_safe(lambda: predict_tools(body.query))
     index = get_index()
+    entries = index.entries
     tools = [
-        {"name": t.name, "description": t.description, "tokens": index.entries[t.name]["tokens"],
+        {"name": t.name, "description": t.description, "tokens": entries[t.name]["tokens"],
          "score": info["scores"].get(t.name), "selected": t.name in info["names"]}
         for t in index.tools
     ]

@@ -17,10 +17,11 @@ WORKDIR /app
 # -----------------------------------------------------------------------------
 # Install Dependencies
 # -----------------------------------------------------------------------------
-COPY requirements.txt .
+ARG REQUIREMENTS=requirements.txt
+COPY requirements*.txt ./
 
 RUN pip install --no-cache-dir --upgrade pip \
-    && pip install --no-cache-dir -r requirements.txt
+    && pip install --no-cache-dir -r ${REQUIREMENTS}
 
 # -----------------------------------------------------------------------------
 # Copy Project Files

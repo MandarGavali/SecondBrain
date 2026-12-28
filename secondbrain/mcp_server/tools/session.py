@@ -27,9 +27,7 @@ def register_session_tools(mcp: FastMCP) -> None:
         from secondbrain.lomcp.predictor import get_index, predict_tools
 
         try:
-            info = predict_tools(task)
-            index = get_index()
-            return [index.entries[name]["schema"] for name in info["names"]]
+            return get_index().schemas(predict_tools(task)["names"])
         except Exception as e:
             logger.exception("discover_tools tool failed")
             raise MCPError(f"discover_tools tool failed: {e}") from e

@@ -1,7 +1,8 @@
 from typing import List
 from langchain_core.documents import Document
 
-from secondbrain.rag.evidence import doc_to_evidence
+from secondbrain.rag.evidence import doc_to_evidence, evidence_to_doc
+from secondbrain.rag.services.generation_service import format_passages
 from secondbrain.rag.services.retrieval_service import retrieve_relevant_documents, retrieve_with_scores
 from secondbrain.core.logger import get_logger
 
@@ -29,21 +30,18 @@ def search_documents(query: str, k: int = 5) -> List[Document]:
         logger.error("Search query is empty or blank.")
         raise ValueError("Query cannot be empty or blank.")
 
-    logger.info(f"search_documents tool invoked with query='{query}' and k={k}")
-    
+    logger.info(f"search_documents tool invoked with k={k}")
     return retrieve_relevant_documents(query=query, k=k)  # raises RetrieverError on failure
+
+
+def format_evidence(evidence: list[dict]) -> str:
+    """Passages as the LLM sees them: fenced, with the name and page to cite."""
+    return format_passages([evidence_to_doc(e) for e in evidence])
 
 
 def search_documents_evidence(query: str, k: int = 5) -> tuple[str, list[dict]]:
     """Agent-facing search. Returns (text for the LLM, evidence list kept as the tool artifact)."""
     if not query or not query.strip():
         raise ValueError("Query cannot be empty or blank.")
-    pairs = retrieve_with_scores(query=query, k=k)
-    evidence = [doc_to_evidence(doc, score) for doc, score in pairs]
-    if not evidence:
-        return "No relevant passages found.", []
-    blocks = [
-        f"[{i}] {e['document']} - page {e['page']} (similarity {e['score']:.2f})\n{e['text']}"
-        for i, e in enumerate(evidence, start=1)
-    ]
-    return "\n\n".join(blocks), evidence
+    evidence = [doc_to_evidence(doc, score) for doc, score in retrieve_with_scores(query=query, k=max(1, min(k, 20)))]
+    return (format_evidence(evidence) if evidence else "No relevant passages found."), evidence

@@ -76,13 +76,17 @@ function markdown(text) {
 function metaLine(r) {
   const bits = [];
   if (r.confidence && r.confidence !== "N/A" && r.confidence !== "Unverified") bits.push(`${r.confidence} confidence`);
-  if (r.abstained) bits.push("not enough evidence");
+  if (r.abstained) bits.push("passed on for review");
   const n = r.sources?.length || 0;
   const label = [...bits, n ? `${n} source${n > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ");
   if (!label) return "";
   if (!n) return `<div class="meta">${esc(label)}</div>`;
-  const items = r.sources.map((s) =>
-    `<li><b>${esc(prettyDoc(s.document))}</b>, p.${esc(s.page ?? "?")}${s.snippet ? `<br>${esc(s.snippet)}` : ""}</li>`).join("");
+  const items = r.sources.map((s) => {
+    const where = s.page == null ? "Memory" : `<b>${esc(prettyDoc(s.document))}</b>, p.${esc(s.page)}`;
+    const open = s.doc_id
+      ? ` <a href="/documents/${encodeURIComponent(s.doc_id)}/pages/${encodeURIComponent(s.page)}" target="_blank" data-cite>Open page</a>` : "";
+    return `<li>${where}${open}${s.snippet ? `<br>${esc(s.snippet)}` : ""}</li>`;
+  }).join("");
   return `<details class="meta"><summary>${esc(label)}</summary><ul>${items}</ul></details>`;
 }
 
@@ -192,10 +196,31 @@ $("#chips").addEventListener("click", (e) => {
 });
 
 $("#newBtn").addEventListener("click", () => {
+  const t = active();
+  if (t?.turns.some((x) => x.r)) {  // the chat is over: long-term memory is reviewed in the background
+    fetch(`/sessions/${t.id}/end?user_id=${encodeURIComponent(state.userId)}`, { method: "POST" }).catch(() => {});
+  }
   state.activeId = null;
   save();
   closeMobileMenu();
   render();
+});
+
+// Citation viewer: show the cited page in a dialog instead of raw JSON.
+messages.addEventListener("click", async (e) => {
+  const link = e.target.closest("[data-cite]");
+  if (!link) return;
+  e.preventDefault();
+  try {
+    const page = await api(link.getAttribute("href"));
+    const box = document.createElement("dialog");
+    box.className = "cite";
+    box.innerHTML = `<h2>${esc(prettyDoc(page.document))}, p.${esc(page.page)}</h2>
+      ${page.passages.map((p) => `<p>${esc(p)}</p>`).join("")}<form method="dialog"><button>Close</button></form>`;
+    box.addEventListener("close", () => box.remove());
+    document.body.append(box);
+    box.showModal();
+  } catch (err) { toast(err.message); }
 });
 
 // ---------- sidebar chrome ----------
@@ -212,12 +237,19 @@ $("#file").addEventListener("change", async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
-  if (!/\.pdf$/i.test(file.name)) { toast("Only PDF files are supported."); return; }
+  if (!/\.(pdf|docx|txt)$/i.test(file.name)) { toast("Only PDF, DOCX and TXT files are supported."); return; }
+  if (file.size > 20 * 1024 * 1024) { toast("The file is larger than 20 MB."); return; }
   toast(`Indexing ${file.name}…`);
   const form = new FormData();
   form.append("file", file);
   try {
-    const r = await api("/upload", { method: "POST", body: form });
+    let r = await api("/upload", { method: "POST", body: form });
+    while (!["Indexed", "Rejected", "Deprecated"].includes(r.status)) {  // queued: follow the document's state
+      toast(`${file.name}: ${r.status.toLowerCase()}…`);
+      await new Promise((done) => setTimeout(done, 1500));
+      r = await api(`/documents/${r.doc_id}`);
+    }
+    if (r.status === "Rejected") throw new Error(`${file.name}: ${r.error || "rejected"}`);
     toast(r?.chunks_indexed != null ? `Indexed ${file.name} (${r.chunks_indexed} chunks)` : `Indexed ${file.name}`);
     if (!$("#docs").hidden) loadDocs();
   } catch (err) {
@@ -230,7 +262,7 @@ async function loadDocs() {
   box.textContent = "Loading…";
   try {
     const { documents } = await api("/documents");
-    box.innerHTML = documents?.length ? documents.map((d) => `<div>${esc(prettyDoc(d))}</div>`).join("") : "No documents yet.";
+    box.innerHTML = documents?.length ? documents.map((d) => `<div>${esc(prettyDoc(d.name))}${d.status === "Indexed" ? "" : ` (${esc(d.status.toLowerCase())})`}</div>`).join("") : "No documents yet.";
   } catch (err) {
     box.textContent = err.message;
   }

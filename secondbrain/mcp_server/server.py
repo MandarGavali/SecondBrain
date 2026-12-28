@@ -8,8 +8,8 @@ from secondbrain.mcp_server.registry import register_everything
 mcp = FastMCP(
     name="SecondBrain",
     instructions=(
-        "SecondBrain is an AI-powered personal knowledge assistant capable "
-        "of answering questions using RAG, long-term memory, and LangGraph."
+        "The Agentic Knowledge Navigator (SecondBrain) answers questions from uploaded documents "
+        "with document and page citations, and keeps long-term memory."
     ),
 )
 

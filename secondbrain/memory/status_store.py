@@ -1,4 +1,3 @@
-import os
 from datetime import datetime, timezone
 
 from secondbrain.core.logger import get_logger
@@ -9,17 +8,15 @@ logger = get_logger("memory.status_store")
 class MemoryStatusStore:
     """Audit table: which Mem0 memories are deprecated, and why (MongoDB)."""
 
-    def __init__(self, uri: str | None = None, db: str = "secondbrain", collection: str = "memory_status"):
-        self._uri = uri or os.getenv("MONGODB_URI", "mongodb://localhost:27017")
-        self._db_name = db
+    def __init__(self, collection: str = "memory_status"):
         self._coll_name = collection
         self._coll = None
 
     def _collection(self):
         if self._coll is None:
-            from pymongo import MongoClient
+            from secondbrain.storage.mongo import get_db
 
-            self._coll = MongoClient(self._uri)[self._db_name][self._coll_name]
+            self._coll = get_db()[self._coll_name]
             self._coll.create_index("memory_id", unique=True)
             self._coll.create_index([("user_id", 1), ("status", 1)])
         return self._coll
