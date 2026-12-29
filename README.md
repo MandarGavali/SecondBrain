@@ -298,6 +298,7 @@ steps in a row end the loop, so an early mistake is not built upon.
 **At answer time** (`verification/confidence.py`): `C = 0.4·s_top + 0.3·r + 0.3·g` (top similarity, share of passages
 graded relevant, share of the answer's claims the passages support). An answer is delivered if C ≥ θ₂ (0.60) and it is not ungrounded. Otherwise the
 question is rewritten and retried once; after that the system abstains and passes it to a person (`/review/escalations`).
+A draft that only says "I could not find it" makes no claims, so g = 0 without a model call and the retry starts at once.
 
 ## Workflow (`graph/adaptive.py`)
 
@@ -406,7 +407,12 @@ Evaluation compares Naive RAG (`A_naive`), standard agentic RAG (`B_agentic`), t
 
 ```bash
 python -m eval.all        # everything below in one go, on its own collections; start it again to resume
+python -m eval.all out/manuals eval/data/manual_queries.jsonl path/to/documents   # naive RAG against the full system on your documents
+python -m eval.load_test eval/data/manual_queries.jsonl 20    # 20 users at once against the running API
 ```
+
+`manual_queries.jsonl` has 100 questions about two laboratory manuals of the department (Machine Learning, QAI). The
+manuals themselves are not in the repository.
 
 The single steps:
 
@@ -427,7 +433,11 @@ python -m eval.pilot pilot.csv                        # SUS, answer relevance an
 ```
 
 The metrics follow the RAGAS definitions but are implemented in `eval/metrics.py`, because the `ragas` package needs a
-newer LangChain than this project pins. The committed data is small and synthetic; results for the report need your own
+newer LangChain than this project pins. `eval.all` scores the answers with `gemini-3.5-flash-lite` and
+`gemini-embedding-001`, so the system does not grade itself. The free tier accepts 15 model calls a minute and
+500 a day per model. The evaluation waits between questions (`eval/pace.py`, `EVAL_RPM`), so this waiting is not part of the
+measured response times. 100 questions need about 370 calls for the answers and 200 for the scores. The
+committed data is small and synthetic; results for the report need your own
 documents and about 100 questions.
 
 ---

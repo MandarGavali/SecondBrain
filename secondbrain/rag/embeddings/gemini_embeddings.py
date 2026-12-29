@@ -1,5 +1,6 @@
 import os
 import time
+from collections import deque
 from functools import lru_cache
 
 from langchain_core.embeddings import Embeddings
@@ -10,6 +11,7 @@ from secondbrain.core.logger import get_logger
 logger = get_logger("rag.embeddings")
 
 _BATCH = 50
+_WINDOW_S = 61.0  # a request counts against the per-minute limit for 60 s
 
 
 class GeminiEmbeddings(Embeddings):
@@ -20,6 +22,7 @@ class GeminiEmbeddings(Embeddings):
 
     def __init__(self, client):
         self._client = client
+        self._sent = deque(maxlen=20)  # when the last batches were accepted
         self.embed_query = lru_cache(maxsize=512)(self._embed_query)
 
     def _embed_query(self, text: str) -> list[float]:
@@ -38,8 +41,14 @@ class GeminiEmbeddings(Embeddings):
 
         vectors = []
         for i in range(0, len(texts), _BATCH):  # waits out per-minute limits: this runs in the worker
-            vectors += execute_with_retry(self._client.embed_documents, texts[i:i + _BATCH])
+            vectors += execute_with_retry(self._client.embed_documents, texts[i:i + _BATCH], free_at=self._free_at)
+            self._sent.append(time.monotonic())
         return vectors
+
+    def _free_at(self) -> float | None:
+        """When the oldest batch that still counts stops counting."""
+        now = time.monotonic()
+        return next((t + _WINDOW_S for t in self._sent if t + _WINDOW_S > now), None)
 
 
 @lru_cache(maxsize=4)

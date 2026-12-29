@@ -50,6 +50,7 @@ def train() -> None:
 
 
 def compare(variants: list[str]) -> None:
+    from eval.pace import pace
     from eval.report import to_markdown
     from secondbrain.routing.classifier import LEVELS, classify_query
 
@@ -58,7 +59,7 @@ def compare(variants: list[str]) -> None:
     table = []
     for variant in variants:
         os.environ["ROUTER_MODE"] = variant
-        probs = [classify_query(r["query"])["probs"] for r in rows]
+        probs = [(pace(), classify_query(r["query"])["probs"])[1] for r in rows]
         table += [{"router": variant, **routing_errors(probs, gold, e)} for e in EPSILONS]
     print(to_markdown(table))
 

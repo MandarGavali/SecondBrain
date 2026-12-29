@@ -45,6 +45,7 @@ def _save(memory, user: str, fact: str, days_old: float) -> str:
 
 
 def recall(system: str) -> dict:
+    from eval.pace import pace
     from secondbrain.memory.memory_manager import get_memory_manager
     from secondbrain.memory.reflection import filter_active, reconcile_facts
     from secondbrain.rag.llm.gemini_llm import execute_with_retry
@@ -64,6 +65,7 @@ def recall(system: str) -> dict:
     before = sum(bool(r := ask(p["probe"])) and r[0]["id"] == old_ids[p["id"]] for p in pairs)
     for p in pairs:
         if system == "aam":
+            pace(2)
             execute_with_retry(reconcile_facts, user, [p["new"]])
         else:
             _save(memory, user, p["new"], days_old=1)
@@ -86,6 +88,7 @@ def f1(predicted: list[bool], actual: list[bool]) -> dict:
 
 
 def detect() -> dict:
+    from eval.pace import pace
     from secondbrain.config import settings
     from secondbrain.lomcp.predictor import cosine
     from secondbrain.memory.reflection import judge_conflicts
@@ -99,6 +102,7 @@ def detect() -> dict:
         sim = cosine(a, b)
         label = "below tau"
         if sim >= settings.aam_sim_threshold:
+            pace()
             label = judge_conflicts(p["new"], [{"memory": p["stored"]}]).get(0, "unreadable")
         predicted.append(label == "CONTRADICTS")
         if (label == "CONTRADICTS") != (p["label"] == "CONTRADICTS"):

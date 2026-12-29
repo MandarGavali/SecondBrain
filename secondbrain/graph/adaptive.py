@@ -6,7 +6,9 @@ contextualize -> classify (P1) -> recall_memory -> select_tools (P2)
   level 2 complex:   agent -> tools -> monitor -> agent ... -> collect_evidence -> verify
 verify (P4 stage 2): deliver, or rewrite and retry once, or abstain and escalate to a person.
 """
+import re
 import time
+from concurrent.futures import ThreadPoolExecutor, wait
 from functools import lru_cache
 
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
@@ -24,6 +26,7 @@ from secondbrain.lomcp.predictor import get_index, predict_tools
 from secondbrain.lomcp.specs import REQUEST_TOOLS_SCHEMA, schema_tokens, tool_schema
 from secondbrain.memory.memory_manager import get_memory_manager
 from secondbrain.memory.reflection import filter_active
+from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
 from secondbrain.rag.evidence import doc_to_evidence, evidence_to_doc, memory_to_evidence, with_citations
 from secondbrain.rag.services.generation_service import generate_grounded_answer
 from secondbrain.rag.services.hallucination_checker_service import assess_answer, grade_documents
@@ -46,6 +49,10 @@ FALLBACK_MESSAGE = "I wasn't able to produce an answer. Please try rephrasing yo
 WEAK_NOTE = ("[weak match: these passages may not answer the question. Do not rely on them unless they state the "
              "answer directly; search again with other words or say it was not found.]")
 _FIXED_MESSAGES = (NO_INFO_MESSAGE, SEARCH_DOWN_MESSAGE, FALLBACK_MESSAGE)
+# The whole reply is one sentence saying that nothing was found (the generation prompt asks for it).
+_NOT_FOUND = re.compile(r"\s*((hello|hi|sorry)[!,.]?\s+|i'?m sorry,?\s+(but\s+)?)?i (could not|couldn't|cannot|can't|was unable to) "
+                        r"find\b[^.!?\n]*[.!?]?\s*", re.IGNORECASE)
+_POOL = ThreadPoolExecutor(max_workers=32, thread_name_prefix="embed")
 
 
 def abstain_message() -> str:
@@ -131,7 +138,12 @@ def classify_node(state: AdaptiveState) -> dict:
     elif not settings.enable_router:
         label, method = COMPLEX, "disabled"
     else:
-        result = classify_query(_query(state))
+        query, mode, early = _query(state), settings.router_mode, []
+        if mode == "llm" or (mode == "hybrid" and heuristic_classify(query)[0] is None):
+            # embed the question while the router model decides; memory, tool selection and search reuse the vector
+            early = [_POOL.submit(lambda: get_embedding_model().embed_query(query))]
+        result = classify_query(query)
+        wait(early, timeout=settings.llm_timeout_s)  # a failure is handled where the vector is needed
         label, method, probs = result["label"], result["method"], result["probs"]
     logger.info(f"route={label} method={method}")
     return {"route": label, "route_method": method, "route_probs": probs,
@@ -361,6 +373,11 @@ def verify_node(state: AdaptiveState) -> dict:
     agent_without_passages = not evidence and bool(_turn_tool_messages(state))  # e.g. only list_documents
     if answer in _FIXED_MESSAGES or not answer or agent_without_passages or not (evidence or memories):
         return out(confidence_label="N/A", confidence_score=None, is_grounded=None)
+    if _NOT_FOUND.fullmatch(answer):  # no claims, so g = 0 without a model call; the retry grades the passages again
+        score = compute_confidence([e["score"] for e in evidence if e.get("score") is not None], 0.0, 0)
+        return out(evidence=[{**e, "relevant": True} for e in evidence], groundedness=0.0, is_grounded=False,
+                   verification_reason="the draft says that nothing was found", confidence_score=score,
+                   confidence_label=label_for(score))
 
     passages = evidence + memories
     relevant, g, reason = None, None, None

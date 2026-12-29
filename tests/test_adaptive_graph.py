@@ -116,6 +116,91 @@ def test_not_found_reply_is_escalated_even_if_rated_grounded(calls):
     assert r["abstained"] and r["confidence_score"] == pytest.approx(0.4 * 0.95)
 
 
+def test_evaluation_alternates_the_systems_and_repeats_disturbed_answers(calls, monkeypatch, tmp_path):
+    import json
+
+    from langchain_core.language_models import FakeListChatModel
+
+    from eval import pace, run_eval
+    from secondbrain.rag.embeddings import gemini_embeddings
+    from secondbrain.rag.llm import gemini_llm
+
+    class Down:
+        def invoke(self, *a, **kw):
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+
+    class Embedder:
+        def embed_query(self, text):
+            return [0.0]
+        embed_query.cache_clear = lambda: cleared.append(1)
+
+    cleared, broken = [], [3]  # the third model request fails once
+    requests = []
+    monkeypatch.setattr(gemini_llm, "get_llm", lambda model=None: (
+        requests.append(1), Down() if len(requests) in broken else FakeListChatModel(responses=["20 days."]))[1])
+    monkeypatch.setattr(gemini_embeddings, "get_embedding_model", lambda: Embedder())
+    monkeypatch.setattr(adaptive, "generate_grounded_answer", lambda **kw: gemini_llm.ask_llm("answer"))
+    monkeypatch.setattr(adaptive, "assess_answer", lambda *a: (gemini_llm.ask_llm("check"), ([0], 1.0, "ok"))[1])
+    monkeypatch.setattr(pace, "_sent", pace.deque())
+    monkeypatch.setenv("LLM_RETRY_BACKOFF_S", "0")
+    for key in run_eval.FULL | run_eval.OFF:
+        monkeypatch.setenv(key, "")  # restored after the test
+    questions, out = tmp_path / "q.jsonl", tmp_path / "r.jsonl"
+    questions.write_text("".join(json.dumps({"id": i, "query": "What is the annual leave policy?"}) + "\n" for i in "ab"))
+    with pytest.raises(SystemExit):
+        run_eval.main(str(questions), str(out), ["A_naive", "full"])
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert [(r["config"], r["id"], bool(r["error"])) for r in rows] == [
+        ("A_naive", "a", False), ("full", "a", True), ("A_naive", "b", False), ("full", "b", False)]
+    assert len(cleared) == 4
+    run_eval.main(str(questions), str(out), ["A_naive", "full"])  # repeats only the disturbed answer
+    rows = [json.loads(line) for line in out.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 4 and not any(r["error"] for r in rows)
+
+
+@pytest.mark.parametrize("answer, checked", [
+    ("I could not find it in the documents.", 0), ("I'm sorry, but I couldn't find information about a CEO.", 0),
+    ("The fee is 500 [hr.pdf, p. 3]. I could not find the deadline.", 1), ("20 days [hr.pdf, p. 3].", 1)])
+def test_only_a_plain_not_found_reply_skips_the_check(calls, monkeypatch, answer, checked):
+    asked = []
+    monkeypatch.setattr(adaptive, "assess_answer", lambda q, a, docs: (asked.append(a), ([0], 1.0, "ok"))[1])
+    calls["fake"].update(relevant=[], answer=answer)
+    r = ask("What is the CEO's phone number?")
+    assert len(asked) == checked and r["abstained"] == (not checked)
+
+
+def test_a_wrong_not_found_reply_is_corrected_by_the_retry(calls, monkeypatch):
+    replies = iter(["I could not find it.", "20 days [hr.pdf, p. 3]."])
+    monkeypatch.setattr(adaptive, "generate_grounded_answer", lambda **kw: next(replies))
+    pairs = iter([[(PASSAGE, 0.8)], []])  # the second search finds nothing: the first passage is still used
+    monkeypatch.setattr(adaptive, "retrieve_with_scores", lambda query, k: next(pairs))
+    r = ask("What is the annual leave policy?")
+    assert r["answer"] == "20 days [hr.pdf, p. 3]." and not r["abstained"] and r["metrics"]["retries"] == 1
+
+
+def test_unclear_question_is_embedded_while_the_router_decides(calls, monkeypatch):
+    import threading
+
+    embedding_started, order = threading.Event(), []
+
+    class Slow:
+        def embed_query(self, text):
+            embedding_started.set()
+            order.append(text)
+
+    def classify(query):
+        order.append("both at once" if embedding_started.wait(5) else "one after the other")
+        return {"label": "simple", "method": "llm", "probs": [0, 1, 0]}
+
+    monkeypatch.setattr(adaptive, "get_embedding_model", lambda: Slow())
+    monkeypatch.setattr(adaptive, "classify_query", classify)
+    monkeypatch.setenv("ROUTER_MODE", "hybrid")
+    ask("hostel fee for first-year students")
+    assert order == ["hostel fee for first-year students", "both at once"]
+    ask("What is the annual leave policy?")  # decided by a rule: nothing to win
+    assert "What is the annual leave policy?" not in order
+
+
 def test_retry_can_recover(calls, monkeypatch):
     replies = iter([([], 0.0, "no"), ([0], 1.0, "ok")])
     monkeypatch.setattr(adaptive, "assess_answer", lambda q, a, docs: next(replies))

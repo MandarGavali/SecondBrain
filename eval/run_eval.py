@@ -2,14 +2,15 @@
 
 Usage: python -m eval.run_eval eval/data/queries.jsonl out/results.jsonl [config ...]
 Then:  python -m eval.metrics out/results.jsonl && python -m eval.report out/results.scored.jsonl
-Answered rows are skipped and failed ones repeated, so a run stopped by the API quota can simply be started again.
-Set LLM_FALLBACK_MODEL=none, otherwise some answers may come from the fallback model, and EVAL_PAUSE_S to stay
-below a per-minute limit.
+The systems answer each question one after the other. Answered rows are skipped and failed ones repeated (also answers
+that a rate limit disturbed), so a run stopped by the API quota can simply be started again.
+Set LLM_FALLBACK_MODEL=none, otherwise some answers may come from the fallback model. Between questions it waits as
+long as needed to stay below the per-minute limit (eval/pace.py). Ends with exit code 1 if questions failed; stops
+early after five failures in a row.
 """
 import json
 import os
 import sys
-import time
 import uuid
 from pathlib import Path
 
@@ -29,10 +30,13 @@ CONFIGS = {
     "full_no_aam": {**FULL, "ENABLE_AAM": "0"},
     "full_encoder_router": {**FULL, "ROUTER_MODE": "encoder"},  # second router variant (P1)
 }
+MAX_CALLS = {"A_naive": 1, "B_agentic": 5}  # model calls a question can need; 7 for the full system (with a retry)
 
 
 def main(queries_path, out_path, names):
+    from eval.pace import pace, sent
     from secondbrain.agent.service import run_turn   # import after dotenv so settings see the env
+    from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
     from secondbrain.storage.sessions import stage_latencies
 
     unknown = [n for n in names if n not in CONFIGS]
@@ -47,12 +51,16 @@ def main(queries_path, out_path, names):
         good = [r for r in map(json.loads, open(out, encoding="utf-8")) if not r["error"]]
         done = {(r["config"], r["id"]) for r in good}
         out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in good), encoding="utf-8")
+    failed = in_a_row = 0
     with open(out, "a", encoding="utf-8") as fh:
-        for name in names:
-            os.environ.update(CONFIGS[name])
-            for i, row in enumerate(rows, start=1):
+        for i, row in enumerate(rows, start=1):
+            for name in names:  # one question, all systems: Gemini's speed changes during a run and must not favour one
                 if (name, row["id"]) in done:
                     continue
+                os.environ.update(CONFIGS[name])
+                get_embedding_model().embed_query.cache_clear()  # every system pays for embedding the question
+                pace(MAX_CALLS.get(name, 7))
+                before = sent()
                 print(f"[{name}] {i}/{len(rows)} {row['id']}", flush=True)
                 # fresh thread per query so conversation history never leaks between runs
                 try:
@@ -61,6 +69,8 @@ def main(queries_path, out_path, names):
                 except Exception as e:  # one failing query must not lose the whole run
                     r, error = {}, f"{type(e).__name__}: {e}"[:300]
                 m = r.get("metrics", {})
+                if not error and sent() - before != m.get("llm_calls"):
+                    error = "a model call failed and was repeated or skipped, so time and confidence are not comparable"
                 fh.write(json.dumps({
                     "config": name, "id": row["id"], "query": row["query"], "label_gold": row.get("label"),
                     "answerable": row.get("answerable", True), "gold": row.get("gold", ""),
@@ -77,7 +87,11 @@ def main(queries_path, out_path, names):
                     "schema_tokens_selected": m.get("schema_tokens_selected"), "error": error,
                 }, ensure_ascii=False) + "\n")
                 fh.flush()
-                time.sleep(float(os.getenv("EVAL_PAUSE_S", "0")))
+                failed, in_a_row = failed + bool(error), in_a_row + 1 if error else 0
+                if in_a_row == 5:
+                    sys.exit(f"Five questions in a row failed, last error: {error}")
+    if failed:
+        sys.exit(f"{failed} questions failed; run the same command again to repeat them.")
 
 
 if __name__ == "__main__":

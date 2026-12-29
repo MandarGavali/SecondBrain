@@ -13,7 +13,7 @@ presentation, review paper, literature survey) and the IEEE paper in `Final alig
 | Eq. 4 | Share and mean latency per level | `GET /logs/summary` | Done |
 | P1 | Level 0 covers greetings, clarifications and the conversation itself | `routing/classifier.py` | Done |
 | P1 | Few-shot prompt; decisions, posterior and cost are logged | `routing/classifier.py`, `storage/sessions.py` | Done |
-| P1 | Trained encoder as second variant | `routing/encoder_router.py`, `eval/router.py` | Done; calibration run open |
+| P1 | Trained encoder as second variant | `routing/encoder_router.py`, `eval/router.py` | Done and calibrated |
 | Eq. 5, 6 | θ_t = 0.35, δ = 0.05, k = 3, search always exposed, Redis manifest | `lomcp/predictor.py` | Done |
 | P2 | One fallback to the full manifest | `graph/adaptive.py` (`request_tools`) | Done |
 | Eq. 7, 8 | Token saving, 40-tool registry, measured and predicted | `eval/lomcp_scaling.py` | Done |
@@ -37,7 +37,7 @@ presentation, review paper, literature survey) and the IEEE paper in `Final alig
 |---|---|---|---|
 | SRS 4.1 | PDF, DOCX, TXT; 20 MB, 300 pages, 1,000 characters; validation | `document_loader.py`, `queues/jobs.py` | Done |
 | SRS 6.3 | Data objects, including Message.msg_id and the query log | MongoDB, Qdrant, Redis | Done |
-| SRS 6.4.3 | 50-page PDF within 2 minutes | 109 s before the cross-encoder was added, which takes about 13 s for 58 pages | Repeat the test |
+| SRS 6.4.3 | 50-page PDF within 2 minutes | 83 s on 29 December 2026, with the cross-encoder: 50 pages of two laboratory manuals, 116 passages | Met, see below |
 | SRS 6.4.3 | 20 concurrent users | `tests/test_api.py`, with a simulated model | Server side only |
 | SRS 6.4.4 | Document, memory and query states | `documents/registry.py`, query log `states` | Done |
 | SRS 7.4.1 | Class diagram | see below | Done |
@@ -74,21 +74,32 @@ presentation, review paper, literature survey) and the IEEE paper in `Final alig
 | TC-05 comparison of two documents | `test_tc05_…` | Passed |
 | TC-06 citation | `test_tc04_tc06_…` | Passed |
 | TC-07 not in the documents | `test_tc07_t8_…` | Passed |
-| TC-08 one tool among many | `test_tc08_…`, `test_t9_one_tool_among_forty` | Passed (12 of 12, 40 tools, first version) |
+| TC-08 one tool among many | `test_tc08_…`, `test_t9_one_tool_among_forty` | Passed (14 of 14, 40 tools) |
 | TC-09 contradicting fact | `test_tc09_…` | Passed |
 | TC-10 Gemini error | `test_tc10_…` | Retry, fallback model and clear message seen during rate limits |
 
-Annexure C, T12 (90% of 100 queries under 3 s) has not been run.
+Annexure C, T12 (90% of 100 queries under 3 s) is **open**. The questions are in `eval/data/manual_queries.jsonl` (written by
+the developers about two real laboratory manuals). A first run on 29 December 2026 was stopped by Gemini's daily limit of
+500 calls per model. The baseline without checks answered all 100, 96 of them under 3 s, median 1.4 s. The full system
+gave 26 undisturbed answers, 6 of them under 3 s, median 4.2 s. Gemini itself was slower during that part (1.8 s instead of
+1.0 s for the same answer step), so both systems now answer each question one after the other, and the run is to be repeated.
 
 ## Measurements so far
 
 Small synthetic data: they show that the methods work, not how well. Do not quote them as results.
 
-**P1, 36 test questions, ε = 0.10.** Rules and prompt: 78% right, 0% under-routed, 22% over-routed (some because of rate
-limits). Trained encoder before calibration: 58% right, 0% under-routed; at ε = 0.50 it was 100% right, so its ranking is good
-and its probabilities are too cautious.
+**Upload of a 50-page PDF.** 83 s, of which 66 s for the embeddings: the free tier accepts 100 passages a minute. The run
+before took 124 s, because the retry followed Gemini's suggested wait, which ended too early, and then waited another
+minute. `gemini_embeddings.py` now waits only until its own earlier requests no longer count. Both runs used
+`gemini-embedding-001`, because the daily limit of the default model was used up. A PDF with more than about 200 passages
+needs a third minute on the free tier.
 
-**P2, 40 tools, first version (δ = 0.08).** 172 instead of 1938 schema tokens (−91%), right tool in 12 of 12 probes.
+**P1, 36 test questions, ε = 0.10 (29 December 2026, no rate limits).** Rules and prompt: 92% right, 0% under-routed, 8%
+over-routed. Trained encoder: the same, 92%, 0% and 8%. Before calibration the encoder had 58%, because its probabilities
+were too cautious. The calibration factor (2) comes from the 120 training questions only; the 36 test questions were not
+used for it.
+
+**P2, 40 tools.** 154 instead of 1981 schema tokens (−92%), right tool in 14 of 14 probes (29 December 2026).
 
 **P3, 10 changed and 5 stable facts, k = 5.**
 
@@ -98,13 +109,17 @@ and its probabilities are too cautious.
 | Age decay (λ = 0.01 per day) | 0.00 | 100% | 0% |
 | No drift handling | 0.54 | 10% | 100% |
 
-Conflict detection on 20 labelled pairs: precision, recall and F1 = 1.00.
+Conflict detection on 20 labelled pairs: precision, recall and F1 = 1.00. Both repeated on 29 December 2026 with the same
+result.
 
 **P4, stage 1.** On six real PDF and Word files 377 of 381 chunks (tables of contents not counted) were kept; a simulated
 bad scan was blocked completely.
 
-**P4, stage 2, first version, 10 questions.** Naive RAG, agentic RAG and the full system answered all 6 answerable questions
-correctly. The full system passed all 3 unanswerable ones to a person. To be repeated with the current version.
+**P4, stage 2, sample data, 10 questions (29 December 2026).** Naive RAG, agentic RAG and the full system with either
+router answered all 6 answerable questions correctly, with faithfulness 1.00 (agentic RAG 0.96). The full system passed all
+3 unanswerable ones to a person. Both routers chose the right level for all 10. The answers were judged by
+`gemini-3.5-flash-lite`, not by the model that wrote them. The response times of this run are not quoted: the later systems
+reused the question embeddings of the first one. This is corrected in `eval/run_eval.py`.
 
 ## Notes: what to change in the documents
 

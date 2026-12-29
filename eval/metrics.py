@@ -41,6 +41,14 @@ def context_precision(relevant: set[int], n: int) -> float | None:
     return sum(i / r for i, r in enumerate(ranks, start=1)) / len(ranks) if ranks else 0.0
 
 
+def _judge(prompt: str) -> str:
+    """Scoring is not timed, so it waits out per-minute limits instead of failing fast like the request path."""
+    from secondbrain.rag.llm import gemini_llm
+    from secondbrain.utils.text import message_text
+
+    return message_text(gemini_llm.execute_with_retry(lambda: gemini_llm.get_llm().invoke(prompt)).content)
+
+
 def score_row(row: dict, llm=None, embed=None) -> dict:
     """Adds the three metrics. Abstained and passage-free answers are left unscored (None)."""
     out = {**row, "faithfulness": None, "context_precision": None, "answer_relevancy": None}
@@ -51,7 +59,7 @@ def score_row(row: dict, llm=None, embed=None) -> dict:
     from secondbrain.utils.jsonx import parse_json
 
     if llm is None:
-        from secondbrain.rag.llm.gemini_llm import ask_llm as llm
+        llm = _judge
     if embed is None:
         from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
         embed = get_embedding_model().embed_documents
@@ -70,6 +78,7 @@ def score_row(row: dict, llm=None, embed=None) -> dict:
 def main(path: str) -> None:
     from dotenv import load_dotenv
     load_dotenv()
+    from eval.pace import pace
     dst = Path(path).with_suffix(".scored.jsonl")
     done = {(r["config"], r["id"]) for r in map(json.loads, open(dst, encoding="utf-8"))} if dst.exists() else set()
     with open(dst, "a", encoding="utf-8") as out:  # appends, so a run stopped by the quota can continue
@@ -77,6 +86,7 @@ def main(path: str) -> None:
             row = json.loads(line)
             if (row["config"], row["id"]) in done:
                 continue
+            pace()
             out.write(json.dumps(score_row(row), ensure_ascii=False) + "\n")
             out.flush()
             print(f"[{row['config']}] {row['id']} scored")

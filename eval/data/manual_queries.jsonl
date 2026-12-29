@@ -1,0 +1,100 @@
+{"id": "m001", "query": "What is the subject code of the Machine Learning Laboratory?", "label": "simple", "answerable": true, "gold": "417525"}
+{"id": "m002", "query": "How many marks does the practical examination carry in the Machine Learning Laboratory?", "label": "simple", "answerable": true, "gold": "25"}
+{"id": "m003", "query": "How many hours of practicals per week does the Machine Learning Laboratory have?", "label": "simple", "answerable": true, "gold": "04|4 hours|four"}
+{"id": "m004", "query": "Which operating system is recommended for the Machine Learning Laboratory?", "label": "simple", "answerable": true, "gold": "linux"}
+{"id": "m005", "query": "Which dataset is used in the PCA practical?", "label": "simple", "answerable": true, "gold": "wine"}
+{"id": "m006", "query": "Is PCA a supervised or an unsupervised algorithm?", "label": "simple", "answerable": true, "gold": "unsupervised"}
+{"id": "m007", "query": "What is PCA used for?", "label": "simple", "answerable": true, "gold": "dimension"}
+{"id": "m008", "query": "What does CSV stand for?", "label": "simple", "answerable": true, "gold": "comma"}
+{"id": "m009", "query": "What is the purpose of feature scaling?", "label": "simple", "answerable": true, "gold": "similar scale|equally|same scale"}
+{"id": "m010", "query": "Which matrix does PCA use to find the strongest features?", "label": "simple", "answerable": true, "gold": "covariance"}
+{"id": "m011", "query": "In which order are the eigenvalues sorted in the PCA algorithm?", "label": "simple", "answerable": true, "gold": "decreasing|descending|largest to smallest"}
+{"id": "m012", "query": "Which dataset is used to predict the price of a ride?", "label": "simple", "answerable": true, "gold": "uber"}
+{"id": "m013", "query": "Which three metrics are used to evaluate linear models?", "label": "simple", "answerable": true, "gold": "mean absolute|mae"}
+{"id": "m014", "query": "Between which values can a correlation lie?", "label": "simple", "answerable": true, "gold": "-1|−1"}
+{"id": "m015", "query": "What are outliers?", "label": "simple", "answerable": true, "gold": "deviate"}
+{"id": "m016", "query": "What does lasso regression penalise?", "label": "simple", "answerable": true, "gold": "absolute"}
+{"id": "m017", "query": "What does ridge regression penalise?", "label": "simple", "answerable": true, "gold": "square"}
+{"id": "m018", "query": "Which new hyperparameter does lasso introduce?", "label": "simple", "answerable": true, "gold": "alpha"}
+{"id": "m019", "query": "Which columns are dropped from the Uber dataset?", "label": "simple", "answerable": true, "gold": "unnamed"}
+{"id": "m020", "query": "What are support vectors?", "label": "simple", "answerable": true, "gold": "closest"}
+{"id": "m021", "query": "What is the margin in a support vector machine?", "label": "simple", "answerable": true, "gold": "distance"}
+{"id": "m022", "query": "When can a linear SVM be used?", "label": "simple", "answerable": true, "gold": "linearly separable"}
+{"id": "m023", "query": "Which kernel is used when the data can be separated by a single line?", "label": "simple", "answerable": true, "gold": "linear"}
+{"id": "m024", "query": "What is used to classify data points that are not linearly separable?", "label": "simple", "answerable": true, "gold": "kernel"}
+{"id": "m025", "query": "What does the accuracy score measure?", "label": "simple", "answerable": true, "gold": "correctly"}
+{"id": "m026", "query": "Which method is used to find the number of clusters for K-Means?", "label": "simple", "answerable": true, "gold": "elbow"}
+{"id": "m027", "query": "What does WCSS stand for?", "label": "simple", "answerable": true, "gold": "within-cluster|within cluster"}
+{"id": "m028", "query": "Which distance does K-Means usually use?", "label": "simple", "answerable": true, "gold": "euclidean"}
+{"id": "m029", "query": "What are the weaknesses of K-Means?", "label": "simple", "answerable": true, "gold": "specified|spherical|initial"}
+{"id": "m030", "query": "When does the K-Means algorithm stop?", "label": "simple", "answerable": true, "gold": "no longer change|not change|iterations|stop changing"}
+{"id": "m031", "query": "Which dataset is used in the K-Means practical?", "label": "simple", "answerable": true, "gold": "iris"}
+{"id": "m032", "query": "How does a random forest choose the final class?", "label": "simple", "answerable": true, "gold": "mode"}
+{"id": "m033", "query": "What is bagging in a random forest?", "label": "simple", "answerable": true, "gold": "bootstrap|replacement"}
+{"id": "m034", "query": "Which criteria are used to split a node in a decision tree?", "label": "simple", "answerable": true, "gold": "gini|entropy"}
+{"id": "m035", "query": "Which tools can tune the hyperparameters of the random forest?", "label": "simple", "answerable": true, "gold": "gridsearchcv|randomizedsearchcv"}
+{"id": "m036", "query": "What does the random forest practical predict?", "label": "simple", "answerable": true, "gold": "safety"}
+{"id": "m037", "query": "Which algorithm does the Tic-Tac-Toe agent learn with?", "label": "simple", "answerable": true, "gold": "q-learning|q learning|q- learning"}
+{"id": "m038", "query": "What is the agent in reinforcement learning?", "label": "simple", "answerable": true, "gold": "decision"}
+{"id": "m039", "query": "What values does the Q-table hold at the start?", "label": "simple", "answerable": true, "gold": "zero"}
+{"id": "m040", "query": "How can the Tic-Tac-Toe board be represented?", "label": "simple", "answerable": true, "gold": "3x3|3 x 3|9 elements"}
+{"id": "m041", "query": "What does exploitation mean in reinforcement learning?", "label": "simple", "answerable": true, "gold": "known"}
+{"id": "m042", "query": "How many assignments does the machine learning part of the lab contain?", "label": "simple", "answerable": true, "gold": "6|six"}
+{"id": "m043", "query": "Is the mini project mandatory?", "label": "simple", "answerable": true, "gold": "mandatory|yes"}
+{"id": "m044", "query": "What is the subject code of Computer Laboratory II, QAI?", "label": "simple", "answerable": true, "gold": "417526"}
+{"id": "m045", "query": "How many experiments must be performed in the QAI laboratory?", "label": "simple", "answerable": true, "gold": "5|five"}
+{"id": "m046", "query": "Which gate is applied to all qubits in the random number generator?", "label": "simple", "answerable": true, "gold": "hadamard"}
+{"id": "m047", "query": "How many qubits does the random number generator use?", "label": "simple", "answerable": true, "gold": "16"}
+{"id": "m048", "query": "What does a Hadamard gate do to a qubit?", "label": "simple", "answerable": true, "gold": "superposition"}
+{"id": "m049", "query": "What happens to the superposition when the qubits are measured?", "label": "simple", "answerable": true, "gold": "collapse"}
+{"id": "m050", "query": "Which account is needed to run programs on IBM quantum devices?", "label": "simple", "answerable": true, "gold": "ibm q|ibmq|ibm quantum"}
+{"id": "m051", "query": "What is Qiskit?", "label": "simple", "answerable": true, "gold": "framework"}
+{"id": "m052", "query": "What does the no-cloning theorem say about observing a qubit?", "label": "simple", "answerable": true, "gold": "collapse"}
+{"id": "m053", "query": "Which gate must Kartik apply if he receives 10?", "label": "simple", "answerable": true, "gold": "z gate|z-gate"}
+{"id": "m054", "query": "Which gate must Kartik apply if he receives 01?", "label": "simple", "answerable": true, "gold": "x gate|x-gate"}
+{"id": "m055", "query": "How many quantum bits and classical bits does the teleportation circuit use?", "label": "simple", "answerable": true, "gold": "3|three"}
+{"id": "m056", "query": "How many shots are used to simulate the teleportation circuit?", "label": "simple", "answerable": true, "gold": "1000|1,000"}
+{"id": "m057", "query": "What does the Quantum Fourier Transform do?", "label": "simple", "answerable": true, "gold": "fourier basis"}
+{"id": "m058", "query": "What is a controlled U1 gate?", "label": "simple", "answerable": true, "gold": "rotation"}
+{"id": "m059", "query": "Which rotation is applied to q1 in the 2 qubit QFT?", "label": "simple", "answerable": true, "gold": "pi/2|π/2"}
+{"id": "m060", "query": "How can the original values be recovered after a QFT?", "label": "simple", "answerable": true, "gold": "inverse"}
+{"id": "m061", "query": "What does the approximation_degree setting of the QFT function do?", "label": "simple", "answerable": true, "gold": "depth"}
+{"id": "m062", "query": "How does quantum error correction protect a logical qubit?", "label": "simple", "answerable": true, "gold": "physical qubits"}
+{"id": "m063", "query": "What is the goal of the 3-puzzle problem?", "label": "simple", "answerable": true, "gold": "arrange|order"}
+{"id": "m064", "query": "Which algorithm searches for the optimal solution in the 3-puzzle circuit?", "label": "simple", "answerable": true, "gold": "grover"}
+{"id": "m065", "query": "Which software is required for the noise and error correction assignment?", "label": "simple", "answerable": true, "gold": "ubuntu"}
+{"id": "m066", "query": "How many marks is the term work of the QAI laboratory worth?", "label": "simple", "answerable": true, "gold": "50"}
+{"id": "m067", "query": "Compare ridge and lasso regression", "label": "complex", "answerable": true, "gold": "absolute"}
+{"id": "m068", "query": "Compare the subject codes and the examination marks of the Machine Learning Laboratory and the QAI laboratory", "label": "complex", "answerable": true, "gold": "417526"}
+{"id": "m069", "query": "Compare linear and non-linear support vector machines", "label": "complex", "answerable": true, "gold": "kernel"}
+{"id": "m070", "query": "Compare exploration and exploitation in reinforcement learning", "label": "complex", "answerable": true, "gold": "known"}
+{"id": "m071", "query": "Compare how the student journal must be submitted in the Machine Learning Laboratory and in the QAI laboratory", "label": "complex", "answerable": true, "gold": "softcopy|soft copy"}
+{"id": "m072", "query": "Compare the course outcomes of the Machine Learning Laboratory and the QAI laboratory", "label": "complex", "answerable": true, "gold": "quantum"}
+{"id": "m073", "query": "Compare K-Means and random forest: which one is supervised?", "label": "complex", "answerable": true, "gold": "unsupervised"}
+{"id": "m074", "query": "Compare the steps of the PCA algorithm with the steps of the K-Means algorithm", "label": "complex", "answerable": true, "gold": "eigen"}
+{"id": "m075", "query": "What is the difference between the QFT and the inverse QFT, and when is each used?", "label": "complex", "answerable": true, "gold": "revers|get our values back|original"}
+{"id": "m076", "query": "List the practicals of the Machine Learning Laboratory and the assignments of the QAI laboratory", "label": "complex", "answerable": true, "gold": "teleportation"}
+{"id": "m077", "query": "Compare the datasets used in the PCA, regression, clustering and random forest practicals", "label": "complex", "answerable": true, "gold": "iris"}
+{"id": "m078", "query": "Compare the operating systems asked for in the Machine Learning Laboratory and in the error correction assignment", "label": "complex", "answerable": true, "gold": "ubuntu"}
+{"id": "m079", "query": "How do the agent, the environment, the policy and the reward work together in reinforcement learning?", "label": "complex", "answerable": true, "gold": "reward"}
+{"id": "m080", "query": "Compare the strengths and the weaknesses of K-Means clustering", "label": "complex", "answerable": true, "gold": "scalable|simple"}
+{"id": "m081", "query": "Compare the gates used in the random number generator with the gates used in quantum teleportation", "label": "complex", "answerable": true, "gold": "cnot|controlled"}
+{"id": "m082", "query": "Compare the role of the Hadamard gate in the random number generator and in the QFT", "label": "complex", "answerable": true, "gold": "superposition"}
+{"id": "m083", "query": "Hello!", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m084", "query": "Good morning", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m085", "query": "Thank you very much", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m086", "query": "Who are you?", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m087", "query": "What can you do?", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m088", "query": "Ok, great", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m089", "query": "How are you today?", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m090", "query": "Bye, see you tomorrow", "label": "no_search", "answerable": true, "gold": ""}
+{"id": "m091", "query": "Who is the head of the department?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m092", "query": "What is the fee for the Machine Learning Laboratory?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m093", "query": "What are the library timings?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m094", "query": "What is the last date to submit the term work?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m095", "query": "How many days of medical leave can a student take?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m096", "query": "Which graphics card is needed for the random forest practical?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m097", "query": "What accuracy did the SVM model reach on the digits dataset?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m098", "query": "What is the phone number of the laboratory in-charge?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m099", "query": "When does the hostel gate close?", "label": "simple", "answerable": false, "gold": ""}
+{"id": "m100", "query": "What is the minimum attendance needed to sit the practical examination?", "label": "simple", "answerable": false, "gold": ""}

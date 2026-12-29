@@ -42,8 +42,12 @@ def _retry_delay(e: Exception) -> float | None:
     return float(m.group(1)) if m else None
 
 
-def execute_with_retry(api_func, *args, max_attempts=5, **kwargs):
-    """For background work (ingestion): waits out per-minute 429s, fails fast on a daily quota."""
+def execute_with_retry(api_func, *args, max_attempts=5, free_at=None, **kwargs):
+    """For background work (ingestion): waits out per-minute 429s, fails fast on a daily quota.
+
+    `free_at()`: the time.monotonic() at which the caller's earlier requests no longer count, or None. The wait that
+    Gemini suggests can end too early, and the next suggestion is then a whole minute; this keeps it from being longer.
+    """
     attempt, backoff = 0, 2.0
     while True:
         try:
@@ -62,6 +66,9 @@ def execute_with_retry(api_func, *args, max_attempts=5, **kwargs):
             if sleep_time > MAX_RETRY_SLEEP_S or "PerDay" in str(e):
                 logger.error(f"Gemini quota exhausted (retry in {sleep_time:.0f}s); not retrying.")
                 raise GeminiError(f"Gemini API request failed: {e}") from e
+            at = free_at() if free_at else None
+            if at is not None:
+                sleep_time = min(sleep_time, max(1.0, at - time.monotonic()))
             logger.warning(f"Gemini rate limit: waiting {sleep_time:.0f}s before retry {attempt}/{max_attempts}")
             time.sleep(sleep_time)
 

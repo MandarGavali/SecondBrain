@@ -42,6 +42,27 @@ def test_per_minute_limit_is_retried(monkeypatch):
     assert slept == [21.0]
 
 
+def test_upload_waits_only_until_the_minute_is_over(monkeypatch):
+    """100 texts per 60 s, and a hint that ends too early, as measured on 29 December 2026."""
+    from secondbrain.rag.embeddings import gemini_embeddings
+
+    clock, accepted = [1000.0], []
+
+    class Client:
+        def embed_documents(self, texts):
+            clock[0] += 2
+            if sum(n for t, n in accepted if clock[0] - t < 60) + len(texts) > 100:
+                raise _quota_error("34s", "EmbedContentRequestsPerMinutePerUserPerProjectPerModel-FreeTier")
+            accepted.append((clock[0], len(texts)))
+            return [[0.0]] * len(texts)
+
+    monkeypatch.setattr(gemini_llm.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(gemini_llm.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    vectors = gemini_embeddings.GeminiEmbeddings(Client()).embed_documents(["x"] * 116)
+    assert len(vectors) == 116
+    assert clock[0] - 1000 < 70  # following the hints alone takes more than 70 s
+
+
 class FakeLLM:
     def __init__(self, replies):
         self.replies = replies

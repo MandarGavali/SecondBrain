@@ -86,3 +86,41 @@ def test_sus():
     assert sus_score([5, 1] * 5) == 100 and sus_score([3] * 10) == 50
     with pytest.raises(ValueError):
         sus_score([6] * 10)
+
+
+def test_evaluation_resumes_and_separates_own_documents(tmp_path, monkeypatch):
+    from eval import all as run_all
+
+    calls, broken = [], {"eval.metrics"}
+    monkeypatch.setattr(run_all, "run", lambda step, env, log: (
+        calls.append((step[0], env["DOCUMENTS_COLLECTION"])), log.write_text("x"), int(step[0] in broken))[-1])
+    out = str(tmp_path / "mine")
+    with pytest.raises(SystemExit):
+        run_all.main(out, "q.jsonl", "docs")
+    assert [c[0] for c in calls] == ["eval.seed", "eval.run_eval", "eval.metrics"]
+    assert {c[1] for c in calls} == {"eval_mine_documents"}
+    broken.clear(), calls.clear()
+    run_all.main(out, "q.jsonl", "docs")
+    assert [c[0] for c in calls] == ["eval.metrics", "eval.report", "eval.sweep"]
+
+
+def test_evaluation_waits_until_the_model_calls_fit_into_the_minute(monkeypatch):
+    from eval import pace as p
+    from secondbrain.rag.llm import gemini_llm
+
+    clock = [1000.0]
+    monkeypatch.setattr(p.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(p.time, "sleep", lambda s: clock.__setitem__(0, clock[0] + s))
+    monkeypatch.setattr(p, "_sent", p.deque())
+    monkeypatch.setattr(gemini_llm, "get_llm", lambda model=None: None)
+    monkeypatch.setenv("EVAL_RPM", "15")
+    starts = []
+    for _ in range(12):  # questions with 3 model calls each that could need 7
+        p.pace(7)
+        starts.append(clock[0])
+        for _ in range(3):
+            gemini_llm.get_llm()
+            clock[0] += 1
+    sent = [t + i for t in starts for i in range(3)]
+    assert starts[:3] == [1000, 1003, 1006]  # no waiting while there is room
+    assert max(sum(t <= x < t + 60 for x in sent) for t in sent) <= 15
