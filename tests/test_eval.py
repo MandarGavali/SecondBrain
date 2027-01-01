@@ -22,6 +22,17 @@ def test_score_row(embedder):
     assert score_row({**row, "abstained": True})["faithfulness"] is None
 
 
+def test_incomplete_judge_reply_is_repeated_and_never_scored_as_zero(embedder):
+    row = {"query": "how many leave days", "answer": "20 days", "contexts": ["Leave is 20 days"]}
+    good = json.dumps({"claims": [{"claim": "20 days", "supported": True}], "relevant_passages": ["[1]"],
+                       "questions": [{"question": "how many leave days"}]})
+    replies = iter(["no json", '{"claims": []}', good])
+    r = score_row(row, llm=lambda p: next(replies), embed=embedder.embed_documents)
+    assert (r["faithfulness"], r["context_precision"], r["answer_relevancy"]) == (1.0, 1.0, pytest.approx(1.0))
+    r = score_row(row, llm=lambda p: "no json", embed=embedder.embed_documents)
+    assert (r["faithfulness"], r["context_precision"], r["answer_relevancy"]) == (None, None, None)
+
+
 def test_report():
     base = {"config": "full", "error": None, "route": "simple", "label_gold": "simple", "tokens": 100}
     rows = [{**base, "latency_ms": 1000, "answerable": True, "gold": "20", "answer": "20 days", "abstained": False},
@@ -124,3 +135,102 @@ def test_evaluation_waits_until_the_model_calls_fit_into_the_minute(monkeypatch)
     sent = [t + i for t in starts for i in range(3)]
     assert starts[:3] == [1000, 1003, 1006]  # no waiting while there is room
     assert max(sum(t <= x < t + 60 for x in sent) for t in sent) <= 15
+
+
+def test_evaluation_runs_the_named_systems():
+    from eval.all import plan
+
+    step = [s for s in plan("out/x", "q.jsonl", "docs", "full", "full_no_verify") if s[0] == "eval.run_eval"][0]
+    assert step[-2:] == ["full", "full_no_verify"]
+    assert [s for s in plan("out/x", "q.jsonl", "docs") if s[0] == "eval.run_eval"][0][-2:] == ["A_naive", "full"]
+
+
+def test_pilot_skips_people_who_have_not_answered(capsys):
+    row = {**{f"q{i}": "4" if i % 2 else "2" for i in range(1, 11)}, "relevance": "4"}
+    empty = {**{f"q{i}": "" for i in range(1, 11)}, "relevance": ""}
+    assert pilot([row, empty]) == {"SUS": [75.0], "relevance": [4.0]}
+    assert pilot([empty]) == {}
+
+
+def test_development_and_test_questions_do_not_overlap():
+    import json
+
+    def rows(name):
+        return [json.loads(line) for line in open(f"eval/data/{name}.jsonl", encoding="utf-8")]
+    questions = {r["id"]: r for r in rows("manual_queries")}
+    assert len(questions) == 100 and {r["split"] for r in questions.values()} == {"dev", "test"}
+    ablation = rows("ablation_queries")
+    assert len(ablation) == 30 and all(questions[r["id"]] == r and r["split"] == "test" for r in ablation)
+
+    from eval.lomcp_scaling import DEV_PROBES, PROBES, registry
+    names = {t.name for t in registry()}
+    assert all(tool in names for _, tool in DEV_PROBES + PROBES)
+    assert not {q for q, _ in DEV_PROBES} & {q for q, _ in PROBES}
+    pairs = [{(r["stored"], r["new"]) for r in rows(n)} for n in ("memory_pairs", "memory_pairs_dev")]
+    assert not pairs[0] & pairs[1]
+
+
+def test_threshold_choice_prefers_the_current_value_on_a_tie():
+    from eval.thresholds import choose, grid
+
+    assert grid(0.3, 0.5) == [0.3, 0.35, 0.4, 0.45, 0.5]
+    assert choose(grid(0.3, 0.9), 0.60, lambda v: 1.0) == 0.60
+    assert choose(grid(0.3, 0.9), 0.60, lambda v: v >= 0.75) == 0.75
+    assert choose([(1, 0.3), (3, 0.35)], (3, 0.35), lambda v: 0) == (3, 0.35)
+
+
+def test_answer_threshold_uses_development_questions_only(tmp_path, monkeypatch, capsys):
+    import json
+
+    from eval import thresholds
+
+    def row(i, split, confidence, right, **more):
+        return ({"id": i, "split": split},
+                {"id": i, "config": "full", "confidence_score": confidence, "answerable": True, "gold": "20",
+                 "answer": "20 days" if right else "5 days", "error": None, **more})
+    data = [row("d1", "dev", 0.9, True), row("d2", "dev", 0.8, True), row("d3", "dev", 0.65, False),
+            row("t1", "test", 0.9, True), row("t2", "test", 0.62, True),
+            row("t3", "test", 0.95, False, grounded=False),  # never delivered, whatever its score
+            row("t4", "test", 0.1, True, error="rate limit")]
+    questions, results = tmp_path / "q.jsonl", tmp_path / "r.jsonl"
+    questions.write_text("".join(json.dumps(q) + "\n" for q, _ in data))
+    results.write_text("".join(json.dumps(r) + "\n" for _, r in data))
+    monkeypatch.setenv("CONF_ACCEPT", "0.60")
+    assert thresholds.answer(str(results), str(questions)) == 0.70
+    out = capsys.readouterr().out
+    assert "3 development and 3 test questions" in out and "change 0.6 to 0.7" in out
+    items = thresholds.answer_items([r for _, r in data], {q["id"]: q["split"] for q, _ in data}, "test")
+    assert thresholds.answer_scores(items, 0.7) == {"right decisions": pytest.approx(2 / 3), "coverage": pytest.approx(1 / 3),
+                                                    "wrong answers delivered": 0}
+
+
+def test_router_threshold_resumes_and_never_counts_a_failed_call(tmp_path, monkeypatch):
+    from eval import pace, router, thresholds
+    from secondbrain.routing import classifier
+
+    rows = {"train": [{"query": "zebra", "label": "simple"}, {"query": "yak", "label": "complex"}],
+            "test": [{"query": "xerus", "label": "simple"}]}
+    asked, broken = [], {"yak"}
+    monkeypatch.setattr(router, "load", rows.get)
+    monkeypatch.setattr(pace, "pace", lambda calls=1: None)
+
+    def model(query, llm_call=None):
+        asked.append(query)
+        if query in broken:
+            return None
+        return (0.0, 0.1, 0.9) if query == "yak" else (0.0, 0.92, 0.08)
+    monkeypatch.setattr(classifier, "llm_probabilities", model)
+    cache = str(tmp_path / "probs.jsonl")
+    with pytest.raises(SystemExit):
+        thresholds.router(cache)
+    broken.clear()
+    monkeypatch.setenv("ROUTER_EPSILON", "0.10")
+    assert thresholds.router(cache) == 0.10  # equally good values: the one in use stays
+    assert asked == ["zebra", "yak", "yak", "xerus"]
+
+
+def test_garbled_text_is_repeatable():
+    from eval.thresholds import garble
+
+    text = "The library opens at 9 am on weekdays. " * 5
+    assert garble(text, 0) == text and garble(text, 0.25) == garble(text, 0.25) != text

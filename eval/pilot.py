@@ -1,7 +1,8 @@
 """Results of the user pilot (targets: SUS >= 75, human relevance >= 4.0 of 5, at least 40% less search time).
 
 Input CSV, one row per user: q1..q10 (System Usability Scale, 1 to 5). Optional columns: relevance (mean rating of the
-answers, 1 to 5), manual_s and system_s (mean seconds to find an answer by hand and with the system).
+answers, 1 to 5), manual_s and system_s (mean seconds to find an answer by hand and with the system). Rows without any
+SUS answer are skipped, so a results sheet with empty lines can be used as it is.
 Usage: python -m eval.pilot pilot.csv
 """
 import csv
@@ -18,6 +19,9 @@ def sus_score(answers: list[int]) -> float:
 
 
 def summarize(rows: list[dict]) -> dict[str, list[float]]:
+    rows = [r for r in rows if any((r.get(f"q{i}") or "").strip() for i in range(1, 11))]
+    if not rows:
+        return {}
     out = {"SUS": [sus_score([int(r[f"q{i}"]) for i in range(1, 11)]) for r in rows]}
     if all(r.get("relevance") for r in rows):
         out["relevance"] = [float(r["relevance"]) for r in rows]
@@ -28,7 +32,10 @@ def summarize(rows: list[dict]) -> dict[str, list[float]]:
 
 if __name__ == "__main__":
     targets = {"SUS": 75, "relevance": 4.0, "time saved": 0.40}
-    for name, values in summarize(list(csv.DictReader(open(sys.argv[1], encoding="utf-8-sig")))).items():
+    results = summarize(list(csv.DictReader(open(sys.argv[1], encoding="utf-8-sig"))))
+    if not results:
+        sys.exit("No participant has filled in the questionnaire yet.")
+    for name, values in results.items():
         mean, ci = statistics.fmean(values), bootstrap_ci(values)
         interval = f", 95% interval {ci[0]:.2f} to {ci[1]:.2f}" if ci else ""
         print(f"{name}: {mean:.2f} (target {targets[name]}, {'met' if mean >= targets[name] else 'not met'}; "

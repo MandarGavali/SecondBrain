@@ -1,8 +1,9 @@
 """Feature flags and thresholds.
 
 Values are read from the environment on EVERY access, so tests and the evaluation
-harness can switch configurations at runtime (os.environ[...] = ...). The defaults for epsilon, k,
-theta_t, tau, theta_1, theta_2 and the confidence weights are the ones in the SRS (section 3.4.6) and the IEEE paper (Table III).
+harness can switch configurations at runtime (os.environ[...] = ...). The defaults for k, theta_t, tau,
+theta_1, theta_2 and the confidence weights are the starting values in the SRS (section 3.4.6) and the IEEE paper
+(Table III). epsilon started at 0.10 there and was calibrated to 0.15 (eval/thresholds.py, docs/TRACEABILITY.md).
 """
 import os
 
@@ -24,7 +25,7 @@ _DEFS = {
     "force_route": ("FORCE_ROUTE", str, ""),
     "enable_router": ("ENABLE_ROUTER", bool, True),
     "router_mode": ("ROUTER_MODE", str, "hybrid"),  # hybrid | heuristic | llm | encoder
-    "router_epsilon": ("ROUTER_EPSILON", float, 0.10),  # epsilon: tolerated risk of under-routing
+    "router_epsilon": ("ROUTER_EPSILON", float, 0.15),  # epsilon: tolerated risk of under-routing
     "simple_k": ("SIMPLE_K", int, 4),
     "retry_k": ("RETRY_K", int, 6),
     "max_agent_steps": ("MAX_AGENT_STEPS", int, 4),

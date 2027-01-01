@@ -1,0 +1,20 @@
+{"stored": "I study in the second year.", "new": "I am in the third year now.", "label": "CONTRADICTS"}
+{"stored": "The library closes at 8 pm.", "new": "The library now closes at 10 pm.", "label": "CONTRADICTS"}
+{"stored": "My laptop runs Windows.", "new": "I switched my laptop to Ubuntu.", "label": "CONTRADICTS"}
+{"stored": "The bus pass costs 900 rupees a month.", "new": "A monthly bus pass now costs 1,100 rupees.", "label": "CONTRADICTS"}
+{"stored": "Our lab is in room 305.", "new": "Our lab has moved to room 412.", "label": "CONTRADICTS"}
+{"stored": "I am preparing for GATE.", "new": "I dropped GATE and am preparing for the CAT instead.", "label": "CONTRADICTS"}
+{"stored": "The internship starts on 1 June.", "new": "The start of the internship was postponed to 15 June.", "label": "CONTRADICTS"}
+{"stored": "Neha is our class representative.", "new": "Rohan has taken over from Neha as class representative.", "label": "CONTRADICTS"}
+{"stored": "I prefer tea over coffee.", "new": "I like tea more than coffee.", "label": "SAME"}
+{"stored": "My mother tongue is Marathi.", "new": "Marathi is my native language.", "label": "SAME"}
+{"stored": "The canteen opens at 9 am.", "new": "The canteen is open from 9 in the morning.", "label": "SAME"}
+{"stored": "I play cricket every Sunday.", "new": "Every Sunday I play cricket.", "label": "SAME"}
+{"stored": "The seminar is on 5 February.", "new": "The date of the seminar is 5 February.", "label": "SAME"}
+{"stored": "I need the notes as a PDF.", "new": "Please give me the notes in PDF format.", "label": "SAME"}
+{"stored": "The library closes at 8 pm.", "new": "The library has 40,000 books.", "label": "UNRELATED"}
+{"stored": "I prefer tea over coffee.", "new": "I play cricket every Sunday.", "label": "UNRELATED"}
+{"stored": "My laptop runs Windows.", "new": "My laptop has 16 GB of memory.", "label": "UNRELATED"}
+{"stored": "Our lab is in room 305.", "new": "Our lab has 30 computers.", "label": "UNRELATED"}
+{"stored": "The internship starts on 1 June.", "new": "The seminar is on 5 February.", "label": "UNRELATED"}
+{"stored": "Neha is our class representative.", "new": "Neha comes from Nashik.", "label": "UNRELATED"}

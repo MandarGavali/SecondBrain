@@ -1,0 +1,30 @@
+{"id": "m003", "query": "How many hours of practicals per week does the Machine Learning Laboratory have?", "label": "simple", "answerable": true, "gold": "04|4 hours|four", "split": "test"}
+{"id": "m008", "query": "What does CSV stand for?", "label": "simple", "answerable": true, "gold": "comma", "split": "test"}
+{"id": "m013", "query": "Which three metrics are used to evaluate linear models?", "label": "simple", "answerable": true, "gold": "mean absolute|mae", "split": "test"}
+{"id": "m018", "query": "Which new hyperparameter does lasso introduce?", "label": "simple", "answerable": true, "gold": "alpha", "split": "test"}
+{"id": "m024", "query": "What is used to classify data points that are not linearly separable?", "label": "simple", "answerable": true, "gold": "kernel", "split": "test"}
+{"id": "m029", "query": "What are the weaknesses of K-Means?", "label": "simple", "answerable": true, "gold": "specified|spherical|initial", "split": "test"}
+{"id": "m034", "query": "Which criteria are used to split a node in a decision tree?", "label": "simple", "answerable": true, "gold": "gini|entropy", "split": "test"}
+{"id": "m039", "query": "What values does the Q-table hold at the start?", "label": "simple", "answerable": true, "gold": "zero", "split": "test"}
+{"id": "m045", "query": "How many experiments must be performed in the QAI laboratory?", "label": "simple", "answerable": true, "gold": "5|five", "split": "test"}
+{"id": "m050", "query": "Which account is needed to run programs on IBM quantum devices?", "label": "simple", "answerable": true, "gold": "ibm q|ibmq|ibm quantum", "split": "test"}
+{"id": "m055", "query": "How many quantum bits and classical bits does the teleportation circuit use?", "label": "simple", "answerable": true, "gold": "3|three", "split": "test"}
+{"id": "m060", "query": "How can the original values be recovered after a QFT?", "label": "simple", "answerable": true, "gold": "inverse", "split": "test"}
+{"id": "m069", "query": "Compare linear and non-linear support vector machines", "label": "complex", "answerable": true, "gold": "kernel", "split": "test"}
+{"id": "m070", "query": "Compare exploration and exploitation in reinforcement learning", "label": "complex", "answerable": true, "gold": "known", "split": "test"}
+{"id": "m071", "query": "Compare how the student journal must be submitted in the Machine Learning Laboratory and in the QAI laboratory", "label": "complex", "answerable": true, "gold": "softcopy|soft copy", "split": "test"}
+{"id": "m074", "query": "Compare the steps of the PCA algorithm with the steps of the K-Means algorithm", "label": "complex", "answerable": true, "gold": "eigen", "split": "test"}
+{"id": "m075", "query": "What is the difference between the QFT and the inverse QFT, and when is each used?", "label": "complex", "answerable": true, "gold": "revers|get our values back|original", "split": "test"}
+{"id": "m076", "query": "List the practicals of the Machine Learning Laboratory and the assignments of the QAI laboratory", "label": "complex", "answerable": true, "gold": "teleportation", "split": "test"}
+{"id": "m079", "query": "How do the agent, the environment, the policy and the reward work together in reinforcement learning?", "label": "complex", "answerable": true, "gold": "reward", "split": "test"}
+{"id": "m080", "query": "Compare the strengths and the weaknesses of K-Means clustering", "label": "complex", "answerable": true, "gold": "scalable|simple", "split": "test"}
+{"id": "m085", "query": "Thank you very much", "label": "no_search", "answerable": true, "gold": "", "split": "test"}
+{"id": "m086", "query": "Who are you?", "label": "no_search", "answerable": true, "gold": "", "split": "test"}
+{"id": "m087", "query": "What can you do?", "label": "no_search", "answerable": true, "gold": "", "split": "test"}
+{"id": "m090", "query": "Bye, see you tomorrow", "label": "no_search", "answerable": true, "gold": "", "split": "test"}
+{"id": "m093", "query": "What are the library timings?", "label": "simple", "answerable": false, "gold": "", "split": "test"}
+{"id": "m094", "query": "What is the last date to submit the term work?", "label": "simple", "answerable": false, "gold": "", "split": "test"}
+{"id": "m095", "query": "How many days of medical leave can a student take?", "label": "simple", "answerable": false, "gold": "", "split": "test"}
+{"id": "m098", "query": "What is the phone number of the laboratory in-charge?", "label": "simple", "answerable": false, "gold": "", "split": "test"}
+{"id": "m099", "query": "When does the hostel gate close?", "label": "simple", "answerable": false, "gold": "", "split": "test"}
+{"id": "m100", "query": "What is the minimum attendance needed to sit the practical examination?", "label": "simple", "answerable": false, "gold": "", "split": "test"}

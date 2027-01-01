@@ -270,7 +270,7 @@ still open.
 ### P1: query-complexity router (`routing/classifier.py`)
 Every question gets a probability for each level: `no_search`, `simple` (one retrieval) or `complex` (agent loop).
 Clear cases come from rules, the others from a few-shot prompt. The router takes the **cheapest level whose cumulative
-probability reaches 1 − ε** (ε = 0.10), because sending a hard question down the cheap path is the costlier mistake.
+probability reaches 1 − ε** (ε = 0.15), because sending a hard question down the cheap path is the costlier mistake.
 If the classification fails, the question is treated as `complex`. `ROUTER_MODE=encoder` is the second variant of the
 paper: a classifier trained on question embeddings (`python -m eval.router train`), which needs no model call.
 
@@ -335,7 +335,7 @@ All settings are in `secondbrain/config.py` and are read from the environment on
 
 | Env var | Default | Meaning |
 |---|---|---|
-| `ROUTER_EPSILON` | `0.10` | ε |
+| `ROUTER_EPSILON` | `0.15` | ε |
 | `LOMCP_TOP_K` / `LOMCP_MIN_SIM` / `LOMCP_MARGIN` | `3` / `0.35` / `0.05` | k / θ_t / δ |
 | `AAM_SIM_THRESHOLD` | `0.80` | τ |
 | `QUALITY_ALPHA` / `QUALITY_MIN_SCORE` | `0.70` / `0.50` | α / θ₁ |
@@ -409,10 +409,14 @@ Evaluation compares Naive RAG (`A_naive`), standard agentic RAG (`B_agentic`), t
 python -m eval.all        # everything below in one go, on its own collections; start it again to resume
 python -m eval.all out/manuals eval/data/manual_queries.jsonl path/to/documents   # naive RAG against the full system on your documents
 python -m eval.load_test eval/data/manual_queries.jsonl 20    # 20 users at once against the running API
+# ablations: 30 of the test questions, every system on the same questions (about 350 model calls)
+python -m eval.all out/ablation eval/data/ablation_queries.jsonl path/to/documents B_agentic full full_no_router full_no_lomcp full_no_verify
 ```
 
 `manual_queries.jsonl` has 100 questions about two laboratory manuals of the department (Machine Learning, QAI). The
-manuals themselves are not in the repository.
+manuals themselves are not in the repository. 42 questions are for development (choosing thresholds), 58 for testing.
+`full_no_aam` is not in the ablation run: these questions contain no changing facts, so the memory ablation is measured
+by `eval.memory_drift recall` ("none").
 
 The single steps:
 
@@ -429,12 +433,15 @@ python -m eval.lomcp_scaling                          # P2: 40 tools, measured a
 python -m eval.memory_drift recall                    # P3: obsolete retrieval rate of AAM, age decay, no handling
 python -m eval.memory_drift detect                    # P3: precision, recall and F1 of conflict detection
 python -m eval.calibrate eval/data/sample_queries.jsonl   # score ranges of answerable and unanswerable questions
+python -m eval.thresholds answer out/manuals/results.jsonl    # theta_2, chosen on development, checked on test questions
+python -m eval.thresholds router                          # epsilon   (also: tools, memory, chunks <folder>)
 python -m eval.pilot pilot.csv                        # SUS, answer relevance and time saved
 ```
 
 The metrics follow the RAGAS definitions but are implemented in `eval/metrics.py`, because the `ragas` package needs a
 newer LangChain than this project pins. `eval.all` scores the answers with `gemini-3.5-flash-lite` and
-`gemini-embedding-001`, so the system does not grade itself. The free tier accepts 15 model calls a minute and
+`gemini-embedding-001`. Google may serve `gemini-2.5-flash` with that same model (see `docs/TRACEABILITY.md`), so
+compare with a judge of another model before quoting scores. The free tier accepts 15 model calls a minute and
 500 a day per model. The evaluation waits between questions (`eval/pace.py`, `EVAL_RPM`), so this waiting is not part of the
 measured response times. 100 questions need about 370 calls for the answers and 200 for the scores. The
 committed data is small and synthetic; results for the report need your own

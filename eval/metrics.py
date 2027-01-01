@@ -10,6 +10,7 @@ Each scored row costs 1 generation call and 1 embedding call, whatever the numbe
 Usage: python -m eval.metrics out/results.jsonl     -> writes out/results.scored.jsonl
 """
 import json
+import re
 import statistics
 import sys
 from pathlib import Path
@@ -49,29 +50,42 @@ def _judge(prompt: str) -> str:
     return message_text(gemini_llm.execute_with_retry(lambda: gemini_llm.get_llm().invoke(prompt)).content)
 
 
+def _read(reply: str) -> dict | None:
+    """The judge's reply, or None if a part is missing: an unreadable reply must not count as a score of 0."""
+    from secondbrain.utils.jsonx import parse_json
+
+    data = parse_json(reply)
+    if not isinstance(data, dict) or not all(isinstance(data.get(k), list) for k in ("claims", "relevant_passages", "questions")):
+        return None
+    questions = [q.get("question") if isinstance(q, dict) else q for q in data["questions"]]
+    data["questions"] = [q for q in questions if isinstance(q, str)]
+    return data if data["questions"] and all(isinstance(c, dict) for c in data["claims"]) else None
+
+
 def score_row(row: dict, llm=None, embed=None) -> dict:
-    """Adds the three metrics. Abstained and passage-free answers are left unscored (None)."""
+    """Adds the three metrics. Abstained and passage-free answers are left unscored (None), and so are answers for which
+    the judge gives no complete reply in three attempts."""
     out = {**row, "faithfulness": None, "context_precision": None, "answer_relevancy": None}
     passages = row.get("contexts") or []
     if row.get("abstained") or row.get("error") or not passages or not row.get("answer"):
         return out
     from secondbrain.lomcp.predictor import cosine
-    from secondbrain.utils.jsonx import parse_json
 
     if llm is None:
         llm = _judge
     if embed is None:
         from secondbrain.rag.embeddings.gemini_embeddings import get_embedding_model
         embed = get_embedding_model().embed_documents
-    data = parse_json(llm(_PROMPT.format(question=row["query"], answer=row["answer"],
-                                         passages="\n".join(f"[{i}] {p}" for i, p in enumerate(passages, 1))))) or {}
-    out["faithfulness"] = faithfulness(data.get("claims") or [])
-    ids = {int(i) for i in data.get("relevant_passages") or [] if str(i).isdigit()}
+    prompt = _PROMPT.format(question=row["query"], answer=row["answer"],
+                            passages="\n".join(f"[{i}] {p}" for i, p in enumerate(passages, 1)))
+    data = next((d for d in (_read(llm(prompt)) for _ in range(3)) if d), None)
+    if data is None:
+        return out
+    out["faithfulness"] = faithfulness(data["claims"])
+    ids = {int(n) for i in data["relevant_passages"] for n in re.findall(r"\d+", str(i))}  # 1, "1" or "[1]"
     out["context_precision"] = context_precision(ids, len(passages))
-    questions = [q for q in data.get("questions") or [] if isinstance(q, str)]
-    if questions:
-        base, *others = embed([row["query"], *questions])
-        out["answer_relevancy"] = statistics.mean(cosine(base, v) for v in others)
+    base, *others = embed([row["query"], *data["questions"]])
+    out["answer_relevancy"] = statistics.mean(cosine(base, v) for v in others)
     return out
 
 

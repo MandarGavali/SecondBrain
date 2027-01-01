@@ -14,7 +14,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 DATA = "eval/data/router_questions.jsonl"
-EPSILONS = [0.0, 0.05, 0.10, 0.20, 0.30, 0.50]
+EPSILONS = [0.0, 0.05, 0.10, 0.15, 0.20, 0.30, 0.50]
 
 
 def load(split: str) -> list[dict]:

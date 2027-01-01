@@ -73,14 +73,49 @@ PROBES = [
     ("turn chapter 3 into flashcards", "create_flashcards"),
 ]
 
+# Development probes: the thresholds are chosen with these (eval/thresholds.py), never with PROBES
+DEV_PROBES = [
+    ("find the part about exam eligibility in my files", "search_documents"),
+    ("show the list of my documents", "list_documents"),
+    ("summarise all my PDFs in a few lines", "summarize_documents"),
+    ("prepare viva questions from the lab manual", "generate_questions"),
+    ("please remember my exam is on 12 May", "remember"),
+    ("forget what I told you about my hostel", "forget"),
+    ("what is on my calendar this week", "list_calendar_events"),
+    ("find the mail from the exam cell", "search_email"),
+    ("add finish the lab journal to my to-do list", "create_task"),
+    ("mark the lab journal task as done", "complete_task"),
+    ("show my open to-dos", "list_tasks"),
+    ("say this paragraph in Hindi", "translate_text"),
+    ("search the internet for the latest exam news", "web_search"),
+    ("download the text of this web page", "fetch_url"),
+    ("run this python code and show the output", "run_python"),
+    ("draw a bar chart of these marks", "plot_chart"),
+    ("add a line to my DBMS note", "append_note"),
+    ("rename unit1.pdf to dbms_unit1.pdf", "rename_document"),
+    ("read the text in this photo", "ocr_image"),
+    ("give me a link to share this file", "share_link"),
+    ("how many words does this essay have", "word_count"),
+    ("what does ubiquitous mean", "define_word"),
+    ("solve 3x + 5 = 20", "math_solver"),
+    ("how many miles are 12 km", "unit_convert"),
+    ("what time is it in London when it is 5 pm in Pune", "timezone_convert"),
+    ("save this answer as a PDF", "export_pdf"),
+]
+
 
 def _tool(name, desc):
     return StructuredTool.from_function(func=lambda query="": "", name=name, description=desc)
 
 
-def main(out_path=None):
+def registry() -> list:
     tools = list(get_tools()) + [_tool(n, d) for n, d in EXTRA_TOOLS.items()]
     assert len({t.name for t in tools}) == len(tools) == 40, len(tools)
+    return tools
+
+
+def main(out_path=None):
+    tools = registry()
     index = ToolIndex(tools)
 
     rows, hits, sel_total, full_total, precisions = [], 0, 0, 0, []
