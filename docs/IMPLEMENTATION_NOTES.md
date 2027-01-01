@@ -99,19 +99,7 @@ clients can be constructed. No network call is made.
 
 ---
 
-## 4. Final thresholds (Phase 4)
+## 4. Final thresholds
 
-**TODO:** fill this in after running `python -m eval.calibrate eval/data/queries.jsonl` on the
-demo documents (30–50 queries, about half of them unanswerable). Copy the same values into `.env`.
-
-| Env var | Default | Calibrated value | Notes |
-|---|---|---|---|
-| `CONF_SCORE_REL_MIN` | 0.50 | TODO | Midpoint between the unanswerable median and the answerable p10 (printed by `calibrate`). |
-| `CONF_ABSTAIN` | 0.30 | TODO | Unanswerable queries should abstain, and at least 90% of answerable ones should be delivered. |
-| `CONF_HIGH` | 0.70 | TODO | |
-| `CONF_MEDIUM` | 0.45 | TODO | |
-| `LOMCP_MIN_SIM` | 0.30 | TODO | Print `predict_tools(q)["scores"]` for about 10 queries. |
-| `LOMCP_MARGIN` | 0.08 | TODO | Too loose → every tool is selected. |
-
-Calibration data: TODO (number of queries, documents used, answerable median / p10,
-unanswerable median / p90).
+See [`TRACEABILITY.md`](TRACEABILITY.md) (measurements) and the settings table in the README. `CONF_ABSTAIN` and
+`CONF_MEDIUM` no longer exist.

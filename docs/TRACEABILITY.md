@@ -30,7 +30,7 @@ presentation, review paper, literature survey) and the IEEE paper in `Final alig
 | Sec. VII | F1 of conflict detection, hallucination and abstention rate, θ₂ sweep, prompt and completion tokens | `eval/` | Done |
 | Sec. VII | Wilcoxon test, bootstrap 95% intervals | `eval/stats.py` | Done |
 | Table III | Thresholds calibrated on separate development data | `eval/thresholds.py` | θ₁, ε, k, θ_t, δ, τ, θ₂ and the trained router done (below) |
-| Table IV | Two baselines and four ablations on the same questions | `eval/run_eval.py`, `eval/data/ablation_queries.jsonl` | 124 of 150 answers (below); P3 measured separately |
+| Table IV | Two baselines and four ablations on the same questions | `eval/run_eval.py`, `eval/data/ablation_queries.jsonl` | Two baselines done; the comparison with single mechanisms was stopped at 124 of 150 answers and is future work (below). P3 measured separately |
 | Table V, H1 | Faster and fewer tokens than agentic RAG | `eval/report.py` | **Not confirmed**: 3.2 s against 2.8 s on average, equal tokens (10 sample questions) |
 | Sec. VII | Institutional corpus, pilot with 10–15 users | – | **Open** |
 
@@ -42,7 +42,7 @@ presentation, review paper, literature survey) and the IEEE paper in `Final alig
 | SRS 6.3 | Data objects, including Message.msg_id and the query log | MongoDB, Qdrant, Redis | Done |
 | SRS 6.4.3 | 50-page PDF within 2 minutes | 83 s on 29 December 2026, with the cross-encoder: 50 pages of two laboratory manuals, 116 passages | Met, see below |
 | SRS 6.4.3 | 20 concurrent users | `tests/test_api.py`, with a simulated model | Server side only |
-| SRS 6.4.3 | REST API over HTTPS | – | **Open**: the API speaks plain HTTP |
+| SRS 6.4.3 | REST API (JSON over HTTP; the original SRS says HTTPS) | `api/` | Done; add HTTPS before use over the internet |
 | SRS 6.4.3 | Swapping the LLM or the vector database by configuration only | `LLM_MODEL` | Gemini models only; another database needs code |
 | SRS 6.4.4 | Document, memory and query states | `documents/registry.py`, query log `states` | Done |
 | SRS 7.4.1 | Class diagram | see below | Done |
@@ -83,11 +83,11 @@ presentation, review paper, literature survey) and the IEEE paper in `Final alig
 | TC-09 contradicting fact | `test_tc09_…` | Passed |
 | TC-10 Gemini error | `test_tc10_…` | Retry, fallback model and clear message seen during rate limits |
 
-Annexure C, T12 (90% of 100 queries under 3 s) is **not met on the free tier**: 31 of 100 on 31 December 2026 (below). The questions are in `eval/data/manual_queries.jsonl` (written by
+Annexure C, T12 (90% of 100 queries under 3 s; 95% in the edited copy, as in the paper) is **not met on the free tier**: 31 of 100 on 31 December 2026 (below). The questions are in `eval/data/manual_queries.jsonl` (written by
 the developers about two real laboratory manuals). A first run on 29 December 2026 was stopped by Gemini's daily limit of
 500 calls per model. The baseline without checks answered all 100, 96 of them under 3 s, median 1.4 s. The full system
 gave 26 undisturbed answers, 6 of them under 3 s, median 4.2 s. Gemini itself was slower during that part (1.8 s instead of
-1.0 s for the same answer step), so both systems now answer each question one after the other, and the run is to be repeated.
+1.0 s for the same answer step), so both systems now answer each question one after the other, and the run was repeated.
 A second run on 30 December 2026 at 20:12 was stopped after 10 questions: memory on the test PC ran out and Gemini was
 very slow (one call often took 6 to 20 s, one ended with error 504). Median 19.5 s for the full system and 7.3 s for the
 baseline, 0 of 9 and 4 of 10 answers under 3 s. The time outside Gemini was 0.5 s for both systems on both days, so T12
@@ -125,8 +125,8 @@ again and never scores such a reply; the 47 answers concerned were scored again.
 confirm it. If so, (1) the answers were judged by the model that wrote them, (2) the fallback model is no real fallback,
 and (3) answering and scoring share one limit of 500 calls a day.
 
-**Ablations, 1 January 2027, 30 test questions, without Docker: not finished.** 124 of 150 answers, stopped by the daily
-limit. Scoring ran during the first minutes and shared the per-minute limit; disturbed answers are repeated. Full system
+**Ablations, 1 January 2027, 30 test questions, without Docker: stopped.** 124 of 150 answers; on 1 January
+2027 the team decided not to complete the run or a second scoring by an independent judge. Scoring ran during the first minutes and shared the per-minute limit; disturbed answers are left out. Full system
 minus the other system on the same questions, preliminary:
 
 | Compared with | Pairs | Response time | Tokens |
@@ -209,14 +209,14 @@ reused the question embeddings of the first one. This is corrected in `eval/run_
 
 ## Notes: what to change in the documents
 
-Points 1 (minimum share of ordinary text), 2, 4 to 7 and 9 are corrected in copies of the SRS, the paper and the workbook
+Points 1 (minimum share of ordinary text), 2 to 7 and 9, ε = 0.15 and the results above are corrected in copies of the SRS, the paper and the workbook
 (`../Edited copies/`, not yet approved by the guide). The originals are unchanged.
 
 1. **Eq. 12 needs two additions.** Garbled text is part of its own page, so the cross-encoder rates it near 1. The code
    therefore also requires a minimum share of ordinary text (0.60). A long page is cut off by the model, so each chunk
    is compared with the part of the page around it, using its first, middle and last sentence.
 2. **P1** uses rules for clear cases before the few-shot prompt. The paper mentions only the prompt.
-3. **Status sentences** are out of date: the paper ("being integrated", "no measurements"), the SRS ("planned for Semester
+3. **Status sentences** were out of date: the paper ("being integrated", "no measurements"), the SRS ("planned for Semester
    II", Table 18 "To be tested") and the presentation (Stage-I status).
 4. **Latency target:** the workbook says median, the SRS and the paper say 95th percentile. Choose one.
 5. **Tool vectors:** SRS 8.1 says Qdrant, SRS 7.3.2 and the paper say Redis. The code uses Redis.

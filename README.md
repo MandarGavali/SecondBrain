@@ -409,7 +409,7 @@ Evaluation compares Naive RAG (`A_naive`), standard agentic RAG (`B_agentic`), t
 python -m eval.all        # everything below in one go, on its own collections; start it again to resume
 python -m eval.all out/manuals eval/data/manual_queries.jsonl path/to/documents   # naive RAG against the full system on your documents
 python -m eval.load_test eval/data/manual_queries.jsonl 20    # 20 users at once against the running API
-# ablations: 30 of the test questions, every system on the same questions (about 350 model calls)
+# single mechanisms switched off (optional, not completed for the report): 30 test questions, about 350 model calls
 python -m eval.all out/ablation eval/data/ablation_queries.jsonl path/to/documents B_agentic full full_no_router full_no_lomcp full_no_verify
 ```
 
